@@ -17,7 +17,10 @@ import {
   type CapacityMode, type ContentIdea, type Impact, type KeywordRef, type Reliability, type SourceRef,
   impactOf, isForHouseholds, jaccard, relevanceOf, regionsIn, reliabilityOf, SCAN_SERVICE, servicesIn, tokens,
 } from "@/lib/content/model"
-import { ageOf, buildIdea, type Ctx, dayMs, keywordOverlap, newsDraft, type Place, searchDrafts, seasonDrafts } from "@/lib/content/build"
+import { ageOf, buildIdea, type Ctx, dayMs, type Draft, newsDraft, type Place, seasonDrafts } from "@/lib/content/build"
+import { assessNews, type NewsAssessment } from "@/lib/content/customer"
+import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/lib/content/questions"
+import { SCORE_MODEL } from "@/lib/content/model"
 import { prettySlug } from "@/lib/pages"
 import { CONTENT_MODEL_VERSION } from "@/lib/content/model"
 import { freshnessDrafts, type NewsRef } from "@/lib/content/freshness"
@@ -133,6 +136,17 @@ async function readSources() {
   return { items: [...byUrl.values()], status }
 }
 
+// ── Nieuws beoordelen ───────────────────────────────────────────────────────
+// Eerst de harde controle (dienst van Gijs, voor particulieren), dan de kritische vragen: welk concreet
+// probleem of welke keuze van de woningeigenaar? Reparatie, grootschalige projecten, bedrijfsnieuws en nieuws
+// zonder klantvraag worden niet relevant (met reden). Waarschuwingen worden "bestaande pagina bijwerken".
+export function judgeNews(title: string, summary: string, services: string[]) {
+  const rel = relevanceOf(title, summary, services)
+  if (!rel.relevant) return { relevant: false, services: rel.services, note: rel.reason, assessment: null as NewsAssessment | null }
+  const a = assessNews(title, summary)
+  return { relevant: a.decision !== "afwijzen", services: rel.services, note: a.decision === "afwijzen" ? a.reasons[0] : `${rel.reason} ${a.reasons.join(" ")}`.trim(), assessment: a }
+}
+
 // ── Hulpgegevens ────────────────────────────────────────────────────────────
 
 export async function siteContext(): Promise<Ctx> {
@@ -155,6 +169,15 @@ export async function siteContext(): Promise<Ctx> {
     if (!data || data.length < 1000) break
   }
   const queries: KeywordRef[] = [...agg.entries()].map(([query, a]) => ({ query, impressions: a.impressions, clicks: a.clicks, position: a.impressions ? Math.round((a.posW / a.impressions) * 10) / 10 : null }))
+  // De 28 dagen daarvóór: om gemeten groei te kunnen zien (geen extra API-aanroep, zelfde tabel)
+  const prevSince = new Date(Date.now() - 59 * dayMs).toISOString().slice(0, 10)
+  const prevQueries = new Map<string, number>()
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data, error } = await sb.from("seo_daily_keywords").select("query, impressions").gte("snapshot_date", prevSince).lt("snapshot_date", since).range(from, from + 999)
+    if (error) break
+    for (const r of data || []) prevQueries.set(r.query, (prevQueries.get(r.query) || 0) + r.impressions)
+    if (!data || data.length < 1000) break
+  }
 
   const { data: cap } = await sb.from("content_capacity").select("service, mode")
   const capacity = new Map<string, CapacityMode>((cap || []).map(c => [c.service, c.mode as CapacityMode]))
@@ -185,7 +208,7 @@ export async function siteContext(): Promise<Ctx> {
   // Alleen toepassen wat vaker dan één keer voorkwam of bevestigd is
   const learned = onlyApplicable(learnFromFeedback((existing || []) as any[], ignoreFeedback), confirmed)
   const confirmedRejections = new Set([...confirmed].filter(k => k.startsWith("content|")).map(k => k.replace(/^content\|/, "")))
-  return { services, hasArticles, queries, capacity, places, existing: (existing || []) as Ctx["existing"], ignoreRejections, confirmedRejections, learned }
+  return { services, hasArticles, queries, prevQueries, capacity, places, existing: (existing || []) as Ctx["existing"], ignoreRejections, confirmedRejections, learned }
 }
 
 // ── Scan ────────────────────────────────────────────────────────────────────
@@ -198,16 +221,16 @@ export async function scanContent() {
   const recent = items.filter(i => (ageOf(i.published) ?? 0) <= MAX_AGE_DAYS)
   const classified = recent.map(i => {
     const text = `${i.title} ${i.summary}`
-    const rel = relevanceOf(i.title, i.summary, ctx.services)
+    const j = judgeNews(i.title, i.summary, ctx.services)
     const src = SOURCES.find(x => x.id === i.sourceId)
     const regions = [...new Set([...regionsIn(text), ...(src?.region ? [src.region] : [])])]
-    return { ...i, services: rel.services, impact: impactOf(text), regions, relevant: rel.relevant, relevanceNote: rel.reason }
+    return { ...i, services: j.services, impact: impactOf(text), regions, relevant: j.relevant, relevanceNote: j.note, assessment: j.assessment }
   })
   if (classified.length) {
     const { error } = await sb.from("content_news").upsert(classified.map(i => ({
       source_id: i.sourceId, url: i.url, title: i.title.slice(0, 400), summary: i.summary.slice(0, 1500),
       published_at: i.published || new Date().toISOString(), date_is_first_seen: i.firstSeen,
-      services: i.services, impact: i.impact, regions: i.regions, relevant: i.relevant, relevance_note: i.relevanceNote,
+      services: i.services, impact: i.impact, regions: i.regions, relevant: i.relevant, relevance_note: i.relevanceNote, assessment: i.assessment,
     })), { onConflict: "url", ignoreDuplicates: true })
     if (error) throw new Error(`nieuws opslaan: ${error.message}`)
   }
@@ -217,22 +240,22 @@ export async function scanContent() {
   let webChecked = 0
   for (const n of inbox || []) {
     const text = `${n.title} ${n.summary || ""} ${n.reason || ""}`
-    const rel = relevanceOf(n.title, n.summary || "", ctx.services)
+    const j = judgeNews(n.title, n.summary || "", ctx.services)
     await sb.from("content_news").update({
-      services: rel.services.length ? rel.services : [SCAN_SERVICE], impact: impactOf(text), regions: regionsIn(text), relevant: rel.relevant, relevance_note: rel.reason,
+      services: j.services.length ? j.services : [SCAN_SERVICE], impact: impactOf(text), regions: regionsIn(text), relevant: j.relevant, relevance_note: j.note, assessment: j.assessment,
     }).eq("id", n.id)
     webChecked++
   }
 
   // 1b'. Herbeoordeling: alle bewaarde berichten opnieuw door de (strengere) relevantiecontrole.
   //      Onaangeroerde kansen die alleen op nu-irrelevante berichten steunen, worden gearchiveerd.
-  const { data: stored } = await sb.from("content_news").select("id, title, summary, relevant, idea_id").gte("published_at", new Date(Date.now() - MAX_AGE_DAYS * dayMs).toISOString())
+  const { data: stored } = await sb.from("content_news").select("id, title, summary, relevant, idea_id, assessment").gte("published_at", new Date(Date.now() - MAX_AGE_DAYS * dayMs).toISOString())
   const flips: { id: string; relevant: boolean; note: string }[] = []
   for (const n of stored || []) {
-    const rel = relevanceOf(n.title, n.summary || "", ctx.services)
-    if (rel.relevant !== n.relevant) flips.push({ id: n.id, relevant: rel.relevant, note: rel.reason })
+    const j = judgeNews(n.title, n.summary || "", ctx.services)
+    if (j.relevant !== n.relevant) flips.push({ id: n.id, relevant: j.relevant, note: j.note })
+    if (j.relevant !== n.relevant || !n.assessment) await sb.from("content_news").update({ relevant: j.relevant, relevance_note: j.note, assessment: j.assessment }).eq("id", n.id)
   }
-  for (const f of flips) await sb.from("content_news").update({ relevant: f.relevant, relevance_note: f.note }).eq("id", f.id)
   const nowIrrelevant = new Set(flips.filter(f => !f.relevant).map(f => f.id))
   let gearchiveerd = 0
   if (nowIrrelevant.size) {
@@ -248,15 +271,43 @@ export async function scanContent() {
     }
   }
 
-  // 1c. Voorstellen van een oudere rekenregel die nog niemand heeft aangeraakt: opnieuw opbouwen
-  const { data: stale } = await sb.from("content_ideas").select("id, original, title, feedback, score_override, briefing")
-    .eq("status", "nieuw").is("score_override", null).is("briefing", null)
-  const outdated = (stale || []).filter(i => (i.original?.version ?? 1) !== CONTENT_MODEL_VERSION && i.title === i.original?.title && !(i.feedback || []).length).map(i => i.id)
-  if (outdated.length) {
-    await sb.from("content_news").update({ idea_id: null }).in("idea_id", outdated)
-    const { error: delErr } = await sb.from("content_ideas").delete().in("id", outdated)
-    if (delErr) throw new Error(`oude voorstellen opruimen: ${delErr.message}`)
-    ctx.existing = ctx.existing.filter(e => !outdated.includes(e.id))
+  // 1c. Voorstellen van een oudere rekenregel die nog niemand heeft aangeraakt: op dezelfde plek opnieuw
+  //     berekenen met het huidige model. De oude score blijft zichtbaar in score_history (niet stilzwijgend).
+  //     Nieuws dat de kritischere nieuwsfilter niet meer haalt, wordt gearchiveerd met de reden erbij.
+  const { data: stale } = await sb.from("content_ideas").select("*").eq("status", "nieuw").is("score_override", null).is("briefing", null)
+  const outdated = (stale || []).filter((i: any) => (i.original?.version ?? 1) !== CONTENT_MODEL_VERSION && i.title === i.original?.title && !(i.feedback || []).length) as ContentIdea[]
+  let herberekend = 0, herberekendGearchiveerd = 0
+  for (const old of outdated) {
+    const at = new Date().toISOString()
+    const history = [...(old.score_history || []), { model: old.score_model || "v2", score: old.score, at }]
+    const news = old.origin === "actualiteit" || old.origin === "trend"
+    const src = news ? old.sources[0] : null
+    const a: NewsAssessment | null = news && src && !/^Controleer /.test(old.title) ? assessNews(src.title, old.summary || "") : null
+    if (a?.decision === "afwijzen") {
+      await sb.from("content_ideas").update({ status: "verlopen", score_history: history, decision_note: `Automatisch gearchiveerd bij herberekening (model ${SCORE_MODEL}): ${a.reasons[0]}` }).eq("id", old.id)
+      ctx.existing = ctx.existing.map(e => (e.id === old.id ? { ...e, status: "verlopen" } : e))
+      herberekendGearchiveerd++
+      continue
+    }
+    const dates = (old.sources || []).map(x => x.date).filter(Boolean).sort() as string[]
+    const draft: Draft = {
+      fingerprint: old.fingerprint || `herberekend:${old.id}`, origin: old.origin,
+      subject: src && !/^Controleer /.test(old.title) ? src.title : old.title, summary: old.summary || "", whyNow: old.why_now || "",
+      service: old.service, impact: (old.impact || "overig") as Impact, regions: old.regions || [], sources: old.sources || [],
+      ageDays: news ? ageOf(dates.slice(-1)[0]) : null, reliability: (old.sources?.[0]?.reliability || "eigen-data") as Reliability,
+      keywords: [], advice: (old.advice === "bijwerken" ? "bijwerken" : "nieuw"), targetPage: old.target_page, coveredBy: old.covered_by || null,
+      titleOverride: old.title_options?.length ? old.title_options : [{ angle: old.angle || "neutraal", title: old.title }],
+      format: old.format || undefined, assessment: a,
+    }
+    const b: any = buildIdea(draft, { ...ctx, existing: ctx.existing.filter(e => e.id !== old.id) })
+    if ("issues" in b) continue
+    const { error: upErr } = await sb.from("content_ideas").update({
+      keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model, score_history: history,
+      intent: b.intent, commercial_value: b.commercial_value, reach_value: b.reach_value, advice: b.advice, advice_note: b.advice_note, target_page: b.target_page,
+      original: { ...(old.original || {}), version: CONTENT_MODEL_VERSION, rescoredAt: at },
+    }).eq("id", old.id)
+    if (upErr) throw new Error(`herberekenen: ${upErr.message}`)
+    herberekend++
   }
   const rejectedChecks: string[] = []
 
@@ -268,8 +319,9 @@ export async function scanContent() {
   const since = new Date(Date.now() - MAX_AGE_DAYS * dayMs).toISOString()
   const { data: open } = await sb.from("content_news").select("*").eq("relevant", true).is("idea_id", null).gte("published_at", since).order("published_at", { ascending: true })
   let created = 0, merged = 0
+  const nietOpnieuw: string[] = []
   for (const n of open || []) {
-    const item = { sourceId: n.source_id, url: n.url, title: n.title, summary: n.summary || "", published: n.published_at, firstSeen: n.date_is_first_seen, services: n.services, impact: n.impact as Impact, regions: n.regions, reason: n.reason }
+    const item = { sourceId: n.source_id, url: n.url, title: n.title, summary: n.summary || "", published: n.published_at, firstSeen: n.date_is_first_seen, services: n.services, impact: n.impact as Impact, regions: n.regions, reason: n.reason, assessment: (n.assessment as NewsAssessment | null) || null }
     const web = n.source_kind === "web"
     const src = web ? { publisher: n.publisher || new URL(n.url).hostname.replace(/^www\./, ""), reliability: reliabilityOf(n.url) }
       : SOURCES.find(s => s.id === n.source_id) || { publisher: n.source_id, reliability: "overheid" as const }
@@ -300,6 +352,20 @@ export async function scanContent() {
       await sb.from("content_news").update({ idea_id: similar.id }).eq("id", n.id)
       merged++
       continue
+    }
+    // Zelfde klantvraag als een open kans: bron bijvoegen. Als een afgewezen kans: niet opnieuw voorstellen.
+    if (draft.question) {
+      const block = blockedBy(draft.question, ctx.existing as any[])
+      const host = block && ctx.existing.find(e => e.id === block.id)
+      if (host && ["nieuw", "later", "geaccepteerd", "briefing"].includes(host.status)) {
+        const sources = [...(host.sources || []), draft.sources[0]]
+        await sb.from("content_ideas").update({ sources }).eq("id", host.id)
+        host.sources = sources
+        await sb.from("content_news").update({ idea_id: host.id }).eq("id", n.id)
+        merged++
+        continue
+      }
+      if (host && host.status === "afgewezen") { nietOpnieuw.push(`${n.title} (${block!.why})`); continue }
     }
     const built = buildIdea(draft, ctx)
     if ("issues" in built) { rejectedChecks.push(`${draft.subject}: ${(built as any).issues.join(" ")}`); continue }
@@ -336,9 +402,10 @@ export async function scanContent() {
   // 3. Zoekdata en seizoen (één voorstel per dienst per maand / per seizoen per jaar)
   const known = new Set(ctx.existing.map(e => e.fingerprint))
   // Zoekdata-voorstellen die vooral dezelfde zoekwoorden gebruiken als een seizoensvoorstel, vallen af (geen eigen concurrentie)
-  const seasons = seasonDrafts(ctx)
-  const searches = searchDrafts(ctx).filter(d => !seasons.some(sd => keywordOverlap(d.keywords, sd.keywords) >= 0.5))
-  const extra = [...searches, ...seasons].filter(d => !known.has(d.fingerprint)).map(d => buildIdea(d, ctx))
+  const seasons = seasonDrafts(ctx).filter(d => { const b = blockedBy(d.titleOverride?.[0]?.title || d.subject, ctx.existing as any[]); if (b) nietOpnieuw.push(`${d.subject} (${b.why})`); return !b })
+  const kv = questionDrafts(ctx)
+  nietOpnieuw.push(...kv.skipped)
+  const extra = [...kv.drafts, ...seasons].filter(d => !known.has(d.fingerprint)).map(d => buildIdea(d, ctx))
     .filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true })
   if (extra.length) {
     const { error } = await sb.from("content_ideas").upsert(extra, { onConflict: "fingerprint", ignoreDuplicates: true })
@@ -390,6 +457,41 @@ export async function scanContent() {
     refresh = { nieuweRefreshKansen: drafts.length }
   } catch (e: any) { refresh = { fout: e?.message || "refresh-controle mislukt" } }
 
+  // 3d. Groeiende kennisartikelen: op welke vragen wordt het artikel zichtbaar, en welke vervolgvragen
+  //     zijn er? Eén Search Console-opvraag per groeiend artikel, hooguit één keer per maand per artikel.
+  let groei: Record<string, unknown> = {}
+  try {
+    const month = new Date().toISOString().slice(0, 7)
+    const known4 = new Set(ctx.existing.map(e => e.fingerprint))
+    const pub = ctx.existing.filter(e => e.status === "gepubliceerd" && e.published_url && /\/kennis\//.test(e.published_url) && !known4.has(`groei:${e.id}:${month}`))
+    const today = new Date(Date.now() - 3 * dayMs)
+    const d7 = new Date(today.getTime() - 7 * dayMs).toISOString().slice(0, 10), d14 = new Date(today.getTime() - 14 * dayMs).toISOString().slice(0, 10)
+    const articles: GrowingArticle[] = []
+    for (const e of pub) {
+      const url = e.published_url!.replace(/\/$/, "")
+      const { data: rows } = await sb.from("seo_daily_pages").select("snapshot_date, impressions").eq("page", url).gte("snapshot_date", d14)
+      const imp7 = (rows || []).filter(r => r.snapshot_date >= d7).reduce((s, r) => s + r.impressions, 0)
+      const prev7 = (rows || []).filter(r => r.snapshot_date < d7).reduce((s, r) => s + r.impressions, 0)
+      articles.push({ id: e.id, title: e.title, path: url.replace(SITE_ORIGIN, ""), imp7, prev7, days: (rows || []).length, queries: [] })
+    }
+    const growing = articles.filter(a => a.imp7 >= 40 && (a.prev7 === 0 || a.imp7 >= a.prev7 * 1.3)).sort((a, b) => b.imp7 - a.imp7).slice(0, 4)
+    if (growing.length && process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
+      const sc = serviceSearchConsole(), w = { startDate: new Date(Date.now() - 31 * dayMs).toISOString().slice(0, 10), endDate: new Date(Date.now() - 3 * dayMs).toISOString().slice(0, 10) }
+      for (const a of growing) {
+        const rows = await gscQuery(sc, { ...w, dimensions: ["query"], dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "equals", expression: `${SITE_ORIGIN}${a.path}` }] }], rowLimit: 50 }).catch(() => [])
+        a.queries = rows.map(r => ({ query: r.keys[0], impressions: r.impressions, clicks: r.clicks, position: Math.round(r.position * 10) / 10 })).sort((x, y) => y.impressions - x.impressions)
+      }
+    }
+    const g = growthDrafts(growing, ctx)
+    nietOpnieuw.push(...g.skipped)
+    const built = g.drafts.map(d => buildIdea(d, ctx)).filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true })
+    if (built.length) {
+      const { error } = await sb.from("content_ideas").upsert(built, { onConflict: "fingerprint", ignoreDuplicates: true })
+      if (error) throw new Error(error.message)
+    }
+    groei = { groeiendeArtikelen: growing.map(a => `${a.path} (${a.imp7} vertoningen in 7 dagen)`), vervolgKansen: built.length }
+  } catch (e: any) { groei = { fout: e?.message || "groeiende artikelen mislukt" } }
+
   // 4. Onbehandelde actualiteiten die te oud zijn → verlopen
   // Verouderde zinnen en dalende pagina's verlopen niet: die blijven staan tot iemand ze behandelt
   const old = ctx.existing.filter(e => e.status === "nieuw" && (e.origin === "actualiteit" || e.origin === "trend") && mayExpire(e)
@@ -399,7 +501,8 @@ export async function scanContent() {
   const failed = status.filter(s => !s.ok)
   return {
     bronnen: status.length, bronnenMislukt: failed.length, berichten: items.length, recent: recent.length,
-    relevant: classified.filter(c => c.relevant).length, herbeoordeeld: flips.length, gearchiveerd, webVondsten: webChecked, herbouwd: outdated.length, geblokkeerdDoorControle: rejectedChecks, alOpSite, alOpSiteGearchiveerd: gedekt, nieuweKansen: created + extra.length, samengevoegd: merged, verlopen: old.length,
+    relevant: classified.filter(c => c.relevant).length, herbeoordeeld: flips.length, gearchiveerd, webVondsten: webChecked, herbouwd: herberekend, herberekendGearchiveerd, scoremodel: SCORE_MODEL,
+    klantvragen: kv.drafts.length, nietOpnieuwVoorgesteld: nietOpnieuw.slice(0, 30), groeiendeArtikelen: groei, geblokkeerdDoorControle: rejectedChecks, alOpSite, alOpSiteGearchiveerd: gedekt, nieuweKansen: created + extra.length, samengevoegd: merged, verlopen: old.length,
     ...(failed.length === status.length ? { fout: `Geen enkele bron bereikbaar (${failed[0]?.error})` } : {}),
     bronStatus: status, actualiteitscontrole: actueel, refreshControle: refresh,
   }

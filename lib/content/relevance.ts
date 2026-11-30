@@ -2,6 +2,7 @@
 // een volledige, op zichzelf staande prompt die via het klembord naar Claude gaat (geen betaalde
 // API, geen koppeling nodig). Het oordeel wordt daarna hier vastgelegd.
 
+import { CATEGORY_META } from "./customer"
 import { type ContentIdea, IMPACT_META, ORIGIN_META, RELIABILITY_META, serviceLabel, STATUS_META } from "./model"
 
 const SITE = "https://www.groeninjestraat.nl"
@@ -32,17 +33,32 @@ export function buildRelevancePrompt(idea: ContentIdea, all: ContentIdea[] = [])
   L.push(`Waarom nu (volgens het dashboard): ${idea.why_now || "—"}`)
   if (idea.summary) L.push(`Samenvatting: ${idea.summary}`)
   if (idea.goal) L.push(`Doel: ${idea.goal}`)
+  if (idea.insight) {
+    L.push(`Klantvraag: ${idea.insight.question}`)
+    L.push(`Soort vraag: ${CATEGORY_META[idea.insight.kind]?.label || idea.insight.kind}`)
+    if (idea.insight.uncertainty?.length) L.push(`Onzeker volgens het dashboard: ${idea.insight.uncertainty.join(" ")}`)
+  }
   L.push("")
   L.push("BRONNEN")
   if (idea.sources.length) idea.sources.forEach((s, i) => L.push(`${i + 1}. ${s.publisher} (${(RELIABILITY_META[s.reliability]?.label || s.reliability).toLowerCase()}), ${date(s.date)}${s.firstSeen ? " (datum = moment van vinden)" : ""}: ${s.title}${s.url ? ` – ${s.url}` : ""}`))
   else L.push("Geen bronnen vastgelegd.")
   L.push("")
   L.push("ZOEKVRAAG (Google Search Console van groeninjestraat.nl, laatste 28 dagen)")
-  if (idea.keywords?.length) {
-    const tot = idea.keywords.reduce((s, k) => s + (k.impressions || 0), 0)
-    idea.keywords.slice(0, 12).forEach(k => L.push(`- "${k.query}": ${k.impressions} vertoningen, ${k.clicks} klikken${k.position ? `, Gijs gemiddeld op positie ${nl(k.position)}` : ""}`))
-    L.push(`Totaal: ${tot} vertoningen op ${idea.keywords.length} zoekwoorden.`)
-  } else L.push("Geen zoekwoorden gekoppeld: er is (nog) geen gemeten zoekvraag naar dit onderwerp op de site.")
+  {
+    const kws = idea.keywords || []
+    const rated = kws.some(k => k.relevance)
+    const direct = rated ? kws.filter(k => k.relevance !== "indirect") : kws, indirect = rated ? kws.filter(k => k.relevance === "indirect") : []
+    const line = (k: (typeof kws)[number]) => `- "${k.query}": ${k.impressions} vertoningen, ${k.clicks} klikken${k.position ? `, Gijs gemiddeld op positie ${nl(k.position)}` : ""}${k.why ? ` (${k.why})` : ""}`
+    if (direct.length) {
+      if (rated) L.push("Direct relevant (gaat over precies deze klantvraag; telt mee in de score):")
+      direct.slice(0, 12).forEach(k => L.push(line(k)))
+      L.push(`Totaal direct: ${direct.reduce((s, k) => s + (k.impressions || 0), 0)} vertoningen op ${direct.length} zoekwoorden.`)
+    } else L.push("Geen direct relevante zoekwoorden: er is (nog) geen gemeten zoekvraag naar precies deze vraag op de site.")
+    if (indirect.length) {
+      L.push("Indirect relevant (verwant onderwerp; alleen context, telt NIET mee als zoekvraag):")
+      indirect.slice(0, 6).forEach(k => L.push(line(k)))
+    }
+  }
   L.push("")
   L.push(`SCORE VAN HET DASHBOARD: ${idea.score_override ?? idea.score} van 100${idea.score_override !== null ? ` (handmatig aangepast; berekend was ${idea.score})` : ""}`)
   ;(idea.score_parts || []).forEach(p => L.push(`- ${p.label}: ${p.points} van ${p.max}${p.basis ? ` (${p.basis})` : ""} – ${p.why}`))
@@ -73,7 +89,7 @@ export function buildRelevancePrompt(idea: ContentIdea, all: ContentIdea[] = [])
   L.push("BEOORDEEL KRITISCH")
   L.push("1. Klopt de aanleiding nog? Open de bronnen en zoek zo nodig zelf op het web of er nieuwer nieuws, een besluit of een correctie is. Is de bron betrouwbaar en recent genoeg?")
   L.push("2. Past het bij Gijs: gaat het over een dienst van Gijs, voor huiseigenaren in Overijssel, Gelderland, Utrecht of Flevoland? Of is het te landelijk, te technisch, te niche of eigenlijk voor huurders, bedrijven of installateurs?")
-  L.push("3. Is er echte vraag? Kijk naar de zoekwoorden en vertoningen. Weinig vertoningen kan nog steeds de moeite waard zijn bij een actueel of commercieel belangrijk onderwerp, maar zeg dat dan expliciet.")
+  L.push("3. Is er echte vraag? Kijk alleen naar de direct relevante zoekwoorden en vertoningen; indirecte zoekwoorden zijn geen bewijs voor deze vraag. Weinig vertoningen kan nog steeds de moeite waard zijn bij een actueel of commercieel belangrijk onderwerp, maar zeg dat dan expliciet.")
   L.push(`4. Overlap: bestaat er al een pagina of artikel dat dit dekt? Is ${update ? "bijwerken van die pagina" : "een nieuw artikel"} dan de juiste vorm, of ${update ? "juist een eigen artikel" : "beter de bestaande pagina bijwerken"} (zodat eigen pagina's niet met elkaar concurreren)?`)
   L.push("5. Klopt de score met de onderbouwing, of lijkt hij hoger (of lager) dan de aanleiding rechtvaardigt?")
   L.push("6. Leidt het logisch naar een energiescan of een dienst van Gijs, zonder geforceerd te zijn?")

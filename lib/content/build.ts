@@ -15,6 +15,8 @@ import {
 import { explainedRejection, feedbackEffects, noteOf, REASONS, type Learned } from "./feedback"
 import { PREFERENCE_MIN } from "@/lib/learning"
 import { coverageText, type Coverage } from "./coverage"
+import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
+import { SCORE_MODEL, type Insight } from "./model"
 
 export const dayMs = 86400000
 export const ageOf = (iso: string | null | undefined) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / dayMs) : null)
@@ -187,6 +189,14 @@ export interface Draft {
   format?: string
   titleOverride?: { angle: Angle; title: string }[]
   urgency?: "hoog" | "middel" | "laag"
+  // Klantvraag (model v3)
+  question?: string                   // wat wil de woningeigenaar weten? (anders afgeleid uit de titel)
+  kind?: Kind                         // soort vraag; anders afgeleid
+  fixedKeywords?: boolean             // zoekwoorden zijn al beoordeeld (klantvragen uit Search Console)
+  potential?: string[]                // concrete onderbouwing van groeipotentieel zonder meting
+  evidence?: string[]                 // extra onderbouwing (bijv. groeiend artikel)
+  sameQuestion?: { title: string; path: string | null; level?: "vraag" | "thema" } | null   // bestaande pagina met dezelfde hoofdvraag (of hetzelfde thema)
+  assessment?: NewsAssessment | null  // beoordeling van het nieuwsbericht
 }
 
 export interface Place { name: string; path: string }
@@ -194,6 +204,7 @@ export interface Ctx {
   services: string[]
   hasArticles: boolean
   queries: KeywordRef[]
+  prevQueries?: Map<string, number>   // vertoningen per zoekwoord in de 28 dagen daarvóór (voor gemeten groei)
   capacity: Map<string, CapacityMode>
   places: Map<string, Place>          // "zwolle" → { name: "Zwolle", path: "/regio/overijssel/zwolle" }
   existing: (Pick<ContentIdea, "id" | "fingerprint" | "origin" | "status" | "service" | "sources" | "created_at" | "title"> & Partial<Pick<ContentIdea, "summary" | "why_now" | "feedback" | "impact" | "decision_note" | "regions" | "published_url" | "published_at" | "target_page" | "advice">>)[]
@@ -222,48 +233,130 @@ export function placeIn(q: string, places: Map<string, Place>): Place | null {
   return best
 }
 
+// Plaatsnaam in een zoekwoord? (dan hoort het bij de regiopagina)
+export const placeTest = (ctx: Ctx) => (q: string) => !!placeIn(q, ctx.places) || regionsIn(q).length > 0
+
+// Bestaande pagina of artikel met dezelfde hoofdvraag (gepubliceerde kansen). Daarnaast een algemeen
+// overzichtsartikel over hetzelfde thema (bijv. "subsidie voor je huis") dat een specifiekere vraag kan dragen.
+const slugText = (url?: string | null) => (url || "").replace(/^https?:\/\/[^/]+/, "").split("/").pop()?.replace(/-/g, " ") || ""
+export function existingAnswer(title: string, ctx: Ctx, exceptId?: string): { title: string; path: string | null; level: "vraag" | "thema" } | null {
+  const pathOf = (e: Ctx["existing"][number]) => (e.published_url || "").replace(/^https?:\/\/(www\.)?groeninjestraat\.nl/i, "") || e.target_page || null
+  const pub = ctx.existing.filter(e => e.id !== exceptId && e.status === "gepubliceerd")
+  for (const e of pub) if (sameMainQuestion({ title }, { title: e.title, subject: slugText(e.published_url) }).same) return { title: e.title, path: pathOf(e), level: "vraag" }
+  // Thema-artikel: een gepubliceerd stuk dat alleen over het thema zelf gaat (subsidie, regels, kosten) en
+  // hetzelfde soort vraag beantwoordt. Dan aanvullen in plaats van een tweede artikel over dat thema.
+  const mine = focusOf(title).concepts, kind = classify(title).kind
+  for (const e of pub) {
+    const theirs = focusOf(e.title, slugText(e.published_url)).concepts
+    const shared = theirs.filter(c => mine.includes(c))
+    if (theirs.length && shared.length === theirs.length && theirs.every(c => ["subsidie", "salderen", "nettarieven", "kosten"].includes(c)) && classify(`${e.title} ${slugText(e.published_url)}`).kind === kind)
+      return { title: e.title, path: pathOf(e), level: "thema" }
+  }
+  return null
+}
+
+const WHY: Record<Kind, (c: string[]) => string> = {
+  A: c => `Een probleem dat de bewoner thuis merkt${c.length ? ` (${c.map(conceptLabel).join(", ")})` : ""}. Wie dit zoekt, wil weten wat de oorzaak is en wat helpt.`,
+  B: c => `Iemand twijfelt of ${c.length ? c.map(conceptLabel).join(" of ") : "een maatregel"} bij zijn woning past: een vraag vóór een investering.`,
+  C: c => `Iemand overweegt te investeren${c.filter(x => x !== "kosten").length ? ` in ${c.filter(x => x !== "kosten").map(conceptLabel).join(", ")}` : ""} en wil weten wat het kost en oplevert.`,
+  D: c => `Iemand moet kiezen${c.length ? ` (${c.map(conceptLabel).join(", ")})` : ""} en zoekt houvast bij die beslissing.`,
+  E: c => `Een verandering in regels of subsidie${c.length ? ` rond ${c.map(conceptLabel).join(", ")}` : ""} raakt een keuze van de woningeigenaar.`,
+  F: c => `Iemand is al bezig of bijna zover en wil weten hoe de uitvoering gaat${c.length ? ` (${c.map(conceptLabel).join(", ")})` : ""}.`,
+  nieuws: () => "Het bericht noemt een onderwerp van Gijs, maar geen keuze of probleem van de woningeigenaar.",
+  reparatie: () => "Reparatievraag: iemand met een storing zoekt een monteur, geen verduurzamingsadvies.",
+  buiten: () => "Valt buiten wat Gijs voor particuliere woningeigenaren doet.",
+}
+
 export function buildIdea(d: Draft, ctx: Ctx) {
   const capacity = (d.service && ctx.capacity.get(d.service)) || "normaal"
-  const kw = d.keywords
-  const demand = sumImp(kw)
+  // Klantvraag en hoofdonderwerp
+  const head = d.question || d.subject
+  const news = d.origin === "actualiteit" || d.origin === "trend"
+  const kind: Kind = d.kind || d.assessment?.kind || classify(`${head}${news ? ` ${d.summary}` : ""}`).kind
+  const focus = focusOf(head, d.subject)
+  const question = d.question || d.assessment?.question || questionOf(d.titleOverride?.[0]?.title || d.subject, kind, focus.concepts)
+  // Zoekwoorden: alleen wat inhoudelijk bij de vraag hoort. Direct telt mee, indirect is context.
+  const kw: KeywordRef[] = d.fixedKeywords ? d.keywords : rateKeywords(ctx.queries, { ...focus, place: !!d.targetPage?.startsWith("/regio/") }, placeTest(ctx))
+  const direct = directOnly(kw), indirect = kw.filter(k => k.relevance === "indirect")
+  const demand = sumImpressions(direct), demandIndirect = sumImpressions(indirect)
+  const prev = ctx.prevQueries
+  const growth = prev && prev.size > 0 && direct.length ? { prev: direct.reduce((s, k) => s + (prev.get(k.query) || 0), 0), cur: demand } : null
   // Eerder afgewezen kansen die hierop lijken: zelfde dienst en herkomst, of volgens de eigen toelichtingen.
-  // Elke afgewezen kans telt één keer, ook als hij om meerdere redenen lijkt.
-  const fb = feedbackEffects(ctx.learned, { subject: d.subject, summary: d.summary, whyNow: d.whyNow, origin: d.origin, impact: d.impact, regions: d.regions, demand })
-  // Staat dit onderwerp al op de site? Dan telt dat als een vergelijkbare eerdere kans (lagere score)
+  const fb = feedbackEffects(ctx.learned, { subject: d.subject, summary: d.summary, whyNow: d.whyNow, origin: d.origin, impact: d.impact, regions: d.regions, demand, kind, proposal: d.assessment?.proposal })
   if (d.coveredBy) fb.matches.push({ label: `staat al op de site (${d.coveredBy.path || d.coveredBy.title})`, ids: [d.coveredBy.id] })
   const similar = new Set([...rejectedIds(ctx, d.service, d.origin), ...fb.matches.flatMap(m => m.ids)])
-  const scored = scoreIdea({ origin: d.origin, ageDays: d.ageDays, service: d.service, impact: d.impact, demand, keywordCount: kw.length, urgency: d.urgency, reliability: d.reliability, capacity, rejectedSimilar: similar.size, feedback: { reasons: fb.matches.map(m => m.label), actWeight: fb.actWeight } })
-  const format = d.format || (d.coveredBy?.path ? "Update bestaande pagina" : formatFor(d.origin, d.impact, d.ageDays))
+  const found = d.sameQuestion !== undefined ? (d.sameQuestion ? { level: "vraag" as const, ...d.sameQuestion } : null) : existingAnswer(head, ctx)
+  const same = found?.level === "vraag" ? found : null
+  const theme = found?.level === "thema" ? found : null
+  // Beredeneerd groeipotentieel: alleen concrete aanleidingen, nooit als meting
+  const potential = [...(d.potential || [])]
+  const year = Number((`${d.subject} ${d.summary}`.match(/\b(20[2-3]\d)\b/g) || []).sort().pop() || 0)
+  if (kind === "E" && year > new Date().getFullYear()) potential.push(`de regel of subsidie gaat in ${year} in; vragen nemen rond die datum toe`)
+  if (d.origin === "seizoen") potential.push("seizoensvraag: speelt elk jaar in deze maanden")
+  if (!demand && demandIndirect >= 50) potential.push(`verwante zoekwoorden hebben samen ${demandIndirect.toLocaleString("nl-NL")} vertoningen`)
+  const scored = scoreIdea({ origin: d.origin, ageDays: d.ageDays, service: d.service, impact: d.impact, kind, concepts: focus.concepts, demand, keywordCount: direct.length, indirectDemand: demandIndirect, growth, potential, coverage: same ? "zelfde-vraag" : d.coveredBy || theme ? "onderwerp" : "geen", proposal: d.assessment?.proposal, temporary: d.assessment?.temporary, urgency: d.urgency, reliability: d.reliability, capacity, rejectedSimilar: similar.size, feedback: { reasons: fb.matches.map(m => m.label), actWeight: fb.actWeight } })
+  const format = d.format || (same?.path || d.coveredBy?.path ? "Update bestaande pagina" : kind === "D" ? "Vergelijking" : kind === "F" ? "Stappenplan" : formatFor(d.origin, d.impact, d.ageDays))
   const page = servicePage(d.service)
   const pageExists = d.service && d.service !== SCAN_SERVICE ? ctx.services.includes(d.service) : true
-  const options = d.titleOverride || newsTitles(d.subject, d.impact, d.service, d.regions)
-  const angle = options.find(o => o.angle === defaultAngle(d.impact))?.angle || options[0].angle
+  const ownQuestion = kind !== "nieuws" && /\?$/.test(question) && question.length <= TITLE_MAX && !d.titleOverride
+  const options = d.titleOverride || (ownQuestion ? [{ angle: "neutraal" as Angle, title: question }, ...newsTitles(d.subject, d.impact, d.service, d.regions).filter(o => o.angle !== "neutraal")] : newsTitles(d.subject, d.impact, d.service, d.regions))
+  const angle = ownQuestion ? "neutraal" : options.find(o => o.angle === defaultAngle(d.impact))?.angle || options[0].angle
   const cov = d.coveredBy?.path ? d.coveredBy : null
-  const advice = cov ? "bijwerken" : d.advice || "nieuw"
-  const target = cov ? cov.path : d.targetPage !== undefined ? d.targetPage : pageExists ? page : null
+  const warnPage = d.assessment?.decision === "bijwerken" && d.assessment.warning && pageExists && d.service !== SCAN_SERVICE ? page : null
+  const advice = same?.path || theme?.path || cov || warnPage ? "bijwerken" : d.advice || "nieuw"
+  const target = same?.path || theme?.path || (cov ? cov.path : warnPage || (d.targetPage !== undefined ? d.targetPage : pageExists ? page : null))
   const notes: string[] = []
-  if (d.coveredBy) notes.push(`${coverageText(d.coveredBy)}${cov ? "" : " Controleer of dit nieuws daar al in staat voordat je iets nieuws maakt."}`)
-  if (advice === "bijwerken") notes.push(`Werk ${target} bij in plaats van een nieuwe pagina te maken${!cov && d.adviceReason ? `: ${d.adviceReason}` : ""}. Een los artikel alleen als het onderwerp daar niet past; anders gaan eigen pagina's met elkaar concurreren.`)
-  else notes.push(d.service === SCAN_SERVICE ? "Nieuw artikel: er is geen bestaande pagina die dit actuele onderwerp dekt. Verwijs naar de subsidiecheck en de energiescan."
-    : pageExists ? `Nieuw artikel voor het actuele nieuws. Controleer daarnaast of ${page} nog klopt en link vanuit het artikel naar die pagina, zodat beide niet om dezelfde zoekwoorden concurreren.` : "Nieuw artikel: er is nog geen pagina over dit onderwerp.")
+  if (same) notes.push(`Dezelfde hoofdvraag wordt al beantwoord in "${same.title}"${same.path ? ` (${same.path})` : ""}: vul die pagina aan in plaats van een nieuw artikel.`)
+  if (d.coveredBy) notes.push(`${coverageText(d.coveredBy)}${cov ? "" : " Controleer of dit daar al in staat voordat je iets nieuws maakt."}`)
+  if (theme) notes.push(`Er staat al een artikel over dit thema: "${theme.title}"${theme.path ? ` (${theme.path})` : ""}. Werk dat bij in plaats van een tweede artikel te schrijven; alleen een eigen artikel als de vraag daar niet in past.`)
+  if (warnPage) notes.push(`Voeg een korte waarschuwing toe aan ${warnPage}; een los nieuwsartikel is niet nodig.`)
+  if (advice === "bijwerken" && !same && !theme && !warnPage) notes.push(`Werk ${target} bij in plaats van een nieuwe pagina te maken${!cov && d.adviceReason ? `: ${d.adviceReason}` : ""}. Een los artikel alleen als het onderwerp daar niet past; anders gaan eigen pagina's met elkaar concurreren.`)
+  else if (advice === "nieuw") notes.push(pageExists && d.service !== SCAN_SERVICE ? `Nieuw artikel. Link vanuit het artikel naar ${page}, zodat beide niet om dezelfde zoekwoorden concurreren.` : "Nieuw artikel: er is geen bestaande pagina die deze vraag beantwoordt.")
   if (advice === "nieuw" && d.adviceReason) notes.push(d.adviceReason)
   if (advice === "nieuw" && !ctx.hasArticles) notes.push("De site heeft nog geen blog- of nieuwssectie. Vraag de websitebouwer daar een plek voor te maken (bijvoorbeeld /kennis/… of /nieuws/…).")
   const rn = regionNote(d.regions, capacity)
   if (rn) notes.push(rn)
-  const [com, comWhy] = commercialFor(d.service)
+  const scanPart = scored.parts.find(p => p.label === "Kans op energiescanaanvraag")!
+  const fitPart = scored.parts.find(p => p.label === "Aansluiting op Gijs")!
+  const demandPart = scored.parts.find(p => p.label === "Zoekvraag (gemeten)")!, growPart = scored.parts.find(p => p.label === "Groeipotentieel")!
+  const searchPts = demandPart.points + growPart.points
+  const evidence: string[] = [
+    ...(demand ? [`Gemeten: ${demand.toLocaleString("nl-NL")} vertoningen op ${direct.length} direct relevante ${direct.length === 1 ? "zoekwoord" : "zoekwoorden"} (28 dagen), vooral "${direct[0].query}".`] : ["Geen gemeten zoekvraag op direct relevante zoekwoorden."]),
+    ...(growPart.basis === "gemeten" && growPart.points ? [growPart.why] : []),
+    ...(demandIndirect ? [`Context (telt niet mee): ${demandIndirect.toLocaleString("nl-NL")} vertoningen op ${indirect.length} verwante zoekwoorden.`] : []),
+    ...d.sources.filter(s => s.reliability !== "eigen-data").slice(0, 3).map(s => `Bron: ${s.publisher}${s.date ? `, ${nlDate(s.date)}` : ""}: ${s.title}`),
+    ...(d.evidence || []),
+    ...(growPart.basis === "aangenomen" && growPart.points ? [`Beredeneerd (geen meting): ${potential.join("; ")}.`] : []),
+  ]
+  const uncertainty: string[] = []
+  if (!demand) uncertainty.push("Geen gemeten zoekvraag: of er genoeg mensen op zoeken is onbekend.")
+  if (!demand && demandIndirect) uncertainty.push("Er is alleen vraag naar verwante onderwerpen; dat zegt weinig over precies deze vraag.")
+  if (d.assessment?.proposal) uncertainty.push("De regel of subsidie is nog een voorstel, geen besluit.")
+  if (kind === "E") uncertainty.push("Bedragen, voorwaarden en ingangsdatum controleren bij de oorspronkelijke bron.")
+  uncertainty.push("Of dit tot energiescanaanvragen leidt, is een aanname: er zijn nog geen conversiecijfers per onderwerp.")
+  if (d.origin === "groei") uncertainty.push("De groei van het artikel is een vroeg signaal, geen structurele prestatie.")
+  const insight: Insight = {
+    question, kind, why: WHY[kind](focus.concepts.filter(c => !["kosten", "subsidie"].includes(c) || kind === "C" || kind === "E")),
+    evidence, fit: fitPart.why,
+    existing: same ? `Ja: "${same.title}"${same.path ? ` (${same.path})` : ""} beantwoordt dezelfde hoofdvraag.` : theme ? `Deels: "${theme.title}"${theme.path ? ` (${theme.path})` : ""} gaat over hetzelfde thema; vul die aan.` : d.coveredBy ? coverageText(d.coveredBy) : warnPage ? `De dienstpagina ${warnPage} is de plek voor deze waarschuwing.` : advice === "bijwerken" && target ? `Bestaande pagina ${target} kan dit dragen.` : "Geen bestaande pagina met dezelfde hoofdvraag gevonden.",
+    uncertainty, demandDirect: demand, demandIndirect,
+    measuredShare: searchPts ? (demandPart.points + (growPart.basis === "gemeten" ? growPart.points : 0)) / searchPts : 0,
+    concepts: focus.concepts,
+  }
+  const effortKind = advice === "bijwerken" ? "middel" : /uitgebreid|kennisartikel|vergelijking|stappenplan/i.test(format) ? "groot" : "middel"
 
   const row = {
     fingerprint: d.fingerprint,
     origin: d.origin,
     status: capacity === "niet-beschikbaar" ? "later" : "nieuw",
-    title: options.find(o => o.angle === angle)!.title,
+    title: (options.find(o => o.angle === angle) || options[0]).title,
     title_options: options,
     summary: d.summary.slice(0, 600),
     why_now: d.whyNow,
     audience: `Particuliere woningeigenaren${d.service && d.service !== SCAN_SERVICE ? ` die nadenken over ${serviceLabel(d.service)}` : " die willen verduurzamen"}${d.regions.length ? ` in ${listNl(d.regions.map(provinceName))}` : ""}`,
     service: d.service,
     regions: d.regions,
-    intent: d.origin === "actualiteit" || d.origin === "trend" ? "Informatief (actueel)" : d.origin === "seizoen" ? "Oriënterend" : "Informatief",
+    intent: CATEGORY_META[kind].label,
     angle,
     format,
     advice,
@@ -280,12 +373,14 @@ export function buildIdea(d: Draft, ctx: Ctx) {
       : advice === "bijwerken" ? "De bestaande pagina laten scoren op de vragen die mensen nu stellen, zonder een concurrerende nieuwe pagina."
       : "Organisch verkeer op informatieve zoekvragen binnenhalen en lezers doorleiden naar de passende dienst.",
     cta: ctaFor(d.service, capacity, d.regions),
-    commercial_value: `${com >= 8 ? "Hoog" : com >= 6 ? "Middel" : "Laag"} (aanname): ${comWhy}`,
-    reach_value: demand >= 300 || d.impact === "regelgeving" || d.impact === "subsidie" ? "Hoog" : demand >= 50 ? "Middel" : "Laag",
+    commercial_value: `${scanPart.points >= 12 ? "Hoog" : scanPart.points >= 7 ? "Middel" : "Laag"} (aanname): ${scanPart.why.replace(/ \(Aanname.*$/, "")}`,
+    reach_value: demand >= 300 ? "Hoog" : demand >= 50 ? "Middel" : demand > 0 ? "Laag" : "Onbekend (niet gemeten)",
     risks: risksFor(d.impact, d.reliability, d.sources.some(s => s.firstSeen)),
     score: scored.score,
     score_parts: [...scored.parts, ...scored.factors.map(f => ({ label: "Correctie", points: 0, max: 0, why: f }))],
-    priority: priorityFor(scored.score),
+    priority: scored.score >= 75 || (scored.score >= 65 && effortKind !== "groot") ? "hoog" : scored.score >= 45 || (scored.score >= 40 && advice === "bijwerken") ? "middel" : "laag",
+    score_model: SCORE_MODEL,
+    insight,
   }
   const idea = { ...row, original: { ...row, version: CONTENT_MODEL_VERSION } }
   // Automatische controle: een inconsistent voorstel wordt niet opgeslagen
@@ -295,21 +390,22 @@ export function buildIdea(d: Draft, ctx: Ctx) {
 
 // ── Kansen uit actualiteiten ────────────────────────────────────────────────
 
-export function newsDraft(i: Item & { services: string[]; impact: Impact; regions: string[]; reason?: string | null }, src: { publisher: string; reliability: Reliability }, ctx: Ctx, origin: "actualiteit" | "trend" = "actualiteit"): Draft {
+export function newsDraft(i: Item & { services: string[]; impact: Impact; regions: string[]; reason?: string | null; assessment?: NewsAssessment | null }, src: { publisher: string; reliability: Reliability }, ctx: Ctx, origin: "actualiteit" | "trend" = "actualiteit"): Draft {
   const ref: SourceRef = { title: i.title, url: i.url, publisher: src.publisher, date: i.published, reliability: src.reliability, firstSeen: i.firstSeen }
   let service = i.services.find(s => s !== SCAN_SERVICE) || i.services[0] || null
   // Stroomnetnieuws zonder specifieke dienst: de warmtepomp is de keuze die het meest geraakt wordt
   if (i.impact === "net" && service === SCAN_SERVICE && ctx.services.includes("warmtepomp")) service = "warmtepomp"
-  const text = `${i.title} ${i.summary}`
-  const keywords = topicKeywords(termsInText(text, ctx.services), ctx.queries)
+  const a = i.assessment || assessNews(i.title, i.summary)
   return {
     fingerprint: `nieuws:${i.url}`,
     origin,
     subject: i.title,
     summary: i.summary,
-    whyNow: `${origin === "trend" && i.reason ? `${i.reason} ` : ""}${src.publisher} publiceerde op ${nlDate(i.published)}: "${i.title}". ${i.impact === "regelgeving" ? "Nieuwe of veranderende regels roepen vragen op bij huiseigenaren; wie nu een heldere uitleg geeft, wordt gevonden." : i.impact === "subsidie" ? "Subsidienieuws leidt direct tot zoekvragen en aanvragen." : i.impact === "kosten" ? "Veranderende kosten zijn een directe aanleiding om te verduurzamen." : i.impact === "net" ? "Problemen met het stroomnet raken direct de keuze voor warmtepomp, zonnepanelen en batterij." : "Actuele aanleiding om het onderwerp uit te leggen."}`,
+    // Concreet: wat er gebeurde en welke vraag van de woningeigenaar daarbij hoort (geen standaardzin)
+    whyNow: `${origin === "trend" && i.reason ? `${i.reason} ` : ""}${src.publisher} publiceerde op ${nlDate(i.published)}: "${i.title}". ${a.question ? `De vraag die dit oproept: ${a.question}` : a.reasons[0] || ""}${a.proposal ? " Let op: het gaat (nog) om een voorstel." : ""}`,
     service, impact: i.impact, regions: i.regions,
-    sources: [ref], ageDays: ageOf(i.published), reliability: src.reliability, keywords,
+    sources: [ref], ageDays: ageOf(i.published), reliability: src.reliability, keywords: [],
+    question: a.question || undefined, kind: a.kind, assessment: a,
   }
 }
 

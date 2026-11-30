@@ -1,11 +1,12 @@
 import type { UpdateMeasure } from "./update"
+import { CATEGORY_META, CONCEPTS, fitOf, scanChance } from "./customer"
 // Content Intelligence — gedeelde typen en regels (puur, zonder serveraanroepen).
 //
 // Het dashboard bepaalt met vaste, uitlegbare regels wanneer er een artikel nodig is:
 // een actualiteit uit een betrouwbare bron, zoekvraag zonder goed antwoord op de site,
 // of een seizoensmoment. Er wordt nooit iets gepubliceerd; een medewerker beslist.
 
-export type Origin = "actualiteit" | "trend" | "zoekdata" | "seizoen" | "handmatig" | "prestatie"
+export type Origin = "actualiteit" | "trend" | "zoekdata" | "seizoen" | "handmatig" | "prestatie" | "groei"
 export type IdeaStatus =
   | "nieuw" | "geaccepteerd" | "briefing" | "concept" | "review" | "goedgekeurd" | "gepubliceerd"
   | "later" | "afgewezen" | "verlopen" | "samengevoegd"
@@ -24,8 +25,28 @@ export interface ScorePart { label: string; points: number; max: number; why: st
 
 // Versie van de regels waarmee voorstellen worden opgebouwd. Onaangeroerde voorstellen van een
 // oudere versie worden bij de volgende scan opnieuw opgebouwd.
-export const CONTENT_MODEL_VERSION = 2
-export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null }
+export const CONTENT_MODEL_VERSION = 3
+// Scoremodel: staat bij elke kans (score_model), zodat duidelijk blijft volgens welk model een score is berekend.
+// v2 = oud model (actualiteit 25, dienst 20, zoekvraag 20, gevolgen 15, commercieel 10, bron 10).
+// v3 = klantvraaggestuurd (klantprobleem 25, aansluiting 20, zoekvraag en groei 20, energiescan 15, meerwaarde 10, actualiteit 5, bron 5).
+export const SCORE_MODEL = "v3"
+export const SCORE_MODELS: Record<string, string> = { v2: "v2 · nieuwsgericht (tot nov 2026)", v3: "v3 · klantvraaggestuurd (vanaf 30 nov 2026)" }
+// relevance: alleen "direct" telt mee voor de zoekvraag; "indirect" is context. Zonder veld = oud model (alles telde).
+export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect"; why?: string }
+// Klantvraag-analyse bij een kans (model v3): wat wil de woningeigenaar weten en hoe zeker is dat?
+export interface Insight {
+  question: string                // klantvraag
+  kind: import("./customer").Kind // soort vraag (A–F, nieuws, reparatie, buiten)
+  why: string                     // waarom relevant: welk probleem, investering of beslissing
+  evidence: string[]              // onderbouwing: gemeten, bronnen of strategische aanleiding
+  fit: string                     // aansluiting op de dienstverlening
+  existing: string                // bestaande content
+  uncertainty: string[]           // wat weten we nog niet
+  demandDirect: number            // vertoningen van direct relevante zoekwoorden (telt mee)
+  demandIndirect: number          // vertoningen van indirect relevante zoekwoorden (alleen context)
+  measuredShare: number           // deel van de zoekvraagscore dat op gemeten data berust (0–1)
+  concepts: string[]
+}
 export interface Feedback { tag: string; note?: string; at: string; by?: string }
 export interface Ga4Eval { views: number; users: number; engagementSec: number | null; landingSessions: number; requests: number | null; contacts?: number | null; scrolled?: number | null; ctaClicks?: number | null; measurement: string }
 export interface Eval {
@@ -72,6 +93,9 @@ export interface ContentIdea {
   score: number
   score_parts: ScorePart[]
   score_override: number | null
+  score_model?: string | null                                       // v2 of v3 (zie SCORE_MODELS)
+  score_history?: { model: string; score: number; at: string }[]    // eerdere scores bij herberekening
+  insight?: Insight | null
   priority: "hoog" | "middel" | "laag" | null
   briefing: string | null
   concept_original: string | null
@@ -121,6 +145,7 @@ export const ORIGIN_META: Record<Origin, { label: string }> = {
   seizoen: { label: "Seizoen" },
   handmatig: { label: "Eigen idee" },
   prestatie: { label: "Minder vertoningen" },
+  groei: { label: "Groeiend artikel" },
 }
 
 export const IMPACT_META: Record<Impact, { label: string; points: number }> = {
@@ -310,62 +335,92 @@ export interface ScoreInput {
   ageDays: number | null      // leeftijd van de aanleiding (nieuws), null = n.v.t.
   service: string | null
   impact: Impact
-  demand: number              // vertoningen in 28 dagen op precies de zoekwoorden van dit voorstel
-  keywordCount: number
-  urgency?: "hoog" | "middel" | "laag" // alleen bij eigen ideeën: de urgentie die de medewerker aangeeft
+  kind: import("./customer").Kind
+  concepts: string[]
+  demand: number              // vertoningen (28 dagen) van de DIRECT relevante zoekwoorden
+  keywordCount: number        // aantal direct relevante zoekwoorden
+  indirectDemand?: number     // indirect relevant: alleen context, telt niet mee
+  growth?: { prev: number; cur: number } | null   // direct relevante vertoningen, vorige vs. huidige 28 dagen (gemeten)
+  potential?: string[]        // concrete onderbouwing van groeipotentieel zonder gemeten zoekvraag (beredeneerd)
+  coverage?: "geen" | "onderwerp" | "zelfde-vraag"
+  proposal?: boolean          // regelgeving is (nog) een voorstel
+  temporary?: boolean         // tijdelijk nieuws
+  urgency?: "hoog" | "middel" | "laag"
   reliability: Reliability
   capacity: CapacityMode
-  rejectedSimilar: number     // aantal verschillende eerder afgewezen kansen die op deze lijken (zelfde dienst en herkomst, of volgens je feedback)
-  // Geleerd uit de eigen toelichtingen bij afwijzingen (lib/content/feedback.ts)
+  rejectedSimilar: number     // aantal verschillende eerder afgewezen kansen die op deze lijken
   feedback?: { reasons: string[]; actWeight: number }
 }
 
+const REL5: Record<Reliability, number> = { overheid: 5, voorlichting: 5, "eigen-data": 5, vakmedia: 4, medewerker: 4, kalender: 3, nieuws: 3, web: 2 }
+
+// Scoremodel v3: relevantie voor Gijs weegt zwaarder dan de publicatiedatum van nieuws.
 export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; factors: string[] } {
   const parts: ScorePart[] = []
-  // 1. Actualiteit
-  let act = 0, actWhy = ""
-  if ((i.origin === "actualiteit" || i.origin === "trend") && i.ageDays !== null) {
-    act = i.ageDays <= 7 ? 25 : i.ageDays <= 21 ? 20 : i.ageDays <= 45 ? 14 : i.ageDays <= 90 ? 8 : 3
-    actWhy = `Aanleiding is ${Math.round(i.ageDays)} dagen oud${i.ageDays <= 7 ? ": nu publiceren heeft het meeste effect" : i.ageDays > 45 ? ": het nieuws is niet vers meer, wel nog bruikbaar als achtergrond" : ""}.`
-  } else if (i.origin === "seizoen") { act = 14; actWhy = "Het seizoen begint nu; zoekvraag naar dit onderwerp stijgt in deze periode." }
-  else if (i.origin === "zoekdata") { act = 10; actWhy = "Er wordt nu al op gezocht; geen nieuws, wel een vaste vraag." }
-  else if (i.origin === "prestatie") { act = i.urgency === "hoog" ? 20 : 16; actWhy = "De pagina verliest nu vertoningen; hoe langer het duurt, hoe meer posities verloren gaan." }
-  else {
-    act = i.urgency === "hoog" ? 22 : i.urgency === "laag" ? 6 : 12
-    actWhy = `Aanleiding aangedragen door een medewerker${i.urgency ? ` met urgentie ${i.urgency}` : ""}.`
+  const news = i.origin === "actualiteit" || i.origin === "trend"
+
+  // 1. Herkenbaar klantprobleem of informatiebehoefte (25)
+  const hasMeasure = i.concepts.some(c => CONCEPTS.find(x => x.id === c)?.kind === "maatregel")
+  const need: Record<string, number> = { A: 25, B: 22, D: 20, C: 19, F: 17, E: hasMeasure ? 15 : 10, nieuws: 4, reparatie: 0, buiten: 0 }
+  parts.push({ label: "Klantprobleem of informatiebehoefte", points: need[i.kind], max: 25, basis: "afgeleid",
+    why: `${CATEGORY_META[i.kind].label}.${i.kind === "E" && !hasMeasure ? " Zonder concrete maatregel blijft de vraag algemeen." : i.kind === "nieuws" ? " Het bericht noemt geen keuze of gevolg voor de woningeigenaar." : ""}` })
+
+  // 2. Aansluiting op dienstverlening Gijs (20)
+  const fit = fitOf(i.kind, i.concepts, i.service, serviceLabel)
+  parts.push({ label: "Aansluiting op Gijs", points: fit.points, max: 20, why: fit.text, basis: "afgeleid" })
+
+  // 3. Zoekvraag (gemeten, 14): alleen direct relevante zoekwoorden
+  const dem = Math.min(14, Math.round(4.5 * Math.log10(1 + i.demand)))
+  parts.push({ label: "Zoekvraag (gemeten)", points: dem, max: 14, basis: "gemeten", value: i.demand,
+    why: i.demand ? `${i.demand.toLocaleString("nl-NL")} vertoningen in 28 dagen op ${i.keywordCount} direct relevante ${i.keywordCount === 1 ? "zoekwoord" : "zoekwoorden"}.${i.indirectDemand ? ` ${i.indirectDemand.toLocaleString("nl-NL")} vertoningen op verwante zoekwoorden tellen niet mee (alleen context).` : ""}`
+      : `Geen direct relevante zoekwoorden in Search Console.${i.indirectDemand ? ` Verwante zoekwoorden (${i.indirectDemand.toLocaleString("nl-NL")} vertoningen) tellen niet mee.` : ""} Geen meting betekent niet dat het onderwerp slecht is.` })
+
+  // 4. Groeipotentieel (6): gemeten groei, of concreet beredeneerd (gemarkeerd als aanname)
+  let grow = 0, growWhy = "Geen gemeten groei en geen concrete onderbouwing van groeipotentieel.", growBasis: Basis = "aangenomen"
+  if (i.growth && i.growth.prev > 0 && i.growth.cur >= i.growth.prev * 1.3 && i.growth.cur - i.growth.prev >= 15) {
+    grow = 6; growBasis = "gemeten"; growWhy = `Direct relevante vertoningen groeien: ${i.growth.prev.toLocaleString("nl-NL")} → ${i.growth.cur.toLocaleString("nl-NL")} (+${Math.round((i.growth.cur / i.growth.prev - 1) * 100)}%) ten opzichte van de 28 dagen daarvoor.`
+  } else if (i.growth && i.growth.prev === 0 && i.growth.cur >= 20) {
+    grow = 4; growBasis = "gemeten"; growWhy = `Nieuw zichtbaar: ${i.growth.cur.toLocaleString("nl-NL")} vertoningen, de 28 dagen daarvoor nog geen.`
+  } else if (i.potential?.length) {
+    grow = Math.min(4, 2 * i.potential.length); growWhy = `Beredeneerd, niet gemeten: ${i.potential.join("; ")}.`
   }
+  parts.push({ label: "Groeipotentieel", points: grow, max: 6, why: growWhy, basis: growBasis })
+
+  // 5. Kans op relevante energiescanaanvragen (15): aanname tot er conversiedata per onderwerp is
+  const sc = scanChance(i.kind, i.concepts)
+  parts.push({ label: "Kans op energiescanaanvraag", points: sc.points, max: 15, why: `${sc.text} (Aanname: er zijn nog geen conversiecijfers per onderwerp.)`, basis: "aangenomen" })
+
+  // 6. Unieke inhoudelijke meerwaarde (10)
+  const cov = i.coverage || "geen"
+  parts.push({ label: "Unieke inhoudelijke meerwaarde", points: cov === "geen" ? 10 : cov === "onderwerp" ? 5 : 1, max: 10, basis: "afgeleid",
+    why: cov === "geen" ? "Geen bestaande pagina of artikel dat deze vraag beantwoordt." : cov === "onderwerp" ? "Er is een verwante pagina: bijwerken, of alleen schrijven met een duidelijk ander antwoord." : "Een bestaande pagina beantwoordt dezelfde hoofdvraag al: een nieuw artikel is nauwelijks nodig." })
+
+  // 7. Actualiteit en houdbaarheid (5)
+  let act = 3, actWhy = "Blijvende vraag.", actBasis: Basis = "afgeleid"
+  if (i.temporary) { act = 1; actWhy = "Tijdelijk nieuws: veroudert snel." }
+  else if (news && i.ageDays !== null) {
+    act = i.kind === "nieuws" ? (i.ageDays <= 21 ? 2 : 1) : i.ageDays <= 21 ? 5 : i.ageDays <= 60 ? 3 : 2
+    actBasis = "gemeten"; actWhy = `Aanleiding is ${Math.round(i.ageDays)} dagen oud${i.kind === "nieuws" ? "; zonder klantvraag telt actualiteit nauwelijks" : ""}.`
+  } else if (["A", "B", "C", "D", "F"].includes(i.kind)) { act = i.origin === "seizoen" ? 5 : 4; actWhy = i.origin === "seizoen" ? "Blijvende vraag die nu in het seizoen speelt." : "Blijvende (evergreen) vraag." }
+  else if (i.origin === "handmatig" && i.urgency) { act = i.urgency === "hoog" ? 5 : i.urgency === "laag" ? 2 : 3; actWhy = `Urgentie volgens de medewerker: ${i.urgency}.` }
   const actW = i.feedback?.actWeight ?? 1
-  if (actW < 1 && (i.origin === "actualiteit" || i.origin === "trend")) {
-    act = Math.round(act * actW)
-    actWhy += ` Telt minder zwaar (×${actW.toFixed(2).replace(/0$/, "").replace(".", ",")}): je gaf eerder in je feedback aan dat actualiteit bij nieuws zonder zoekvraag te zwaar telt.`
-  }
-  parts.push({ label: "Actualiteit", points: act, max: 25, why: actWhy, basis: ((i.origin === "actualiteit" || i.origin === "trend") && i.ageDays !== null) || i.origin === "prestatie" ? "gemeten" : i.origin === "zoekdata" ? "afgeleid" : "aangenomen" })
+  if (actW < 1 && news) { act = Math.round(act * actW); actWhy += ` Telt minder zwaar (×${actW.toFixed(2).replace(/0$/, "").replace(".", ",")}) volgens je eerdere feedback.` }
+  parts.push({ label: "Actualiteit en houdbaarheid", points: act, max: 5, why: actWhy, basis: actBasis })
 
-  // 2. Aansluiting op een dienst
-  const fit = !i.service ? 0 : i.service === SCAN_SERVICE ? 13 : 20
-  parts.push({ label: "Aansluiting op dienst", points: fit, max: 20, why: !i.service ? "Geen dienst van Gijs gevonden." : i.service === SCAN_SERVICE ? "Gaat over verduurzamen in het algemeen; past bij de energiescan." : `Past direct bij ${serviceLabel(i.service)}.`, basis: "afgeleid" })
-
-  // 3. Zoekvraag
-  const dem = Math.min(20, Math.round(5 * Math.log10(1 + i.demand)))
-  parts.push({ label: "Zoekvraag", points: dem, max: 20, basis: "gemeten", value: i.demand,
-    why: i.demand ? `${i.demand.toLocaleString("nl-NL")} vertoningen in 28 dagen op de ${i.keywordCount} zoekwoorden in de tabel hieronder.` : "Geen zoekwoorden in Search Console die precies over dit onderwerp gaan. Nieuw terrein: het bereik is onzeker." })
-
-  // 4. Gevolgen voor huiseigenaren
-  parts.push({ label: "Gevolgen voor huiseigenaren", points: IMPACT_META[i.impact].points, max: 15, why: IMPACT_META[i.impact].label + ".", basis: "afgeleid" })
-
-  // 5. Commerciële waarde (aanname tot GA4-conversies er zijn)
-  const [com, comWhy] = commercialFor(i.service)
-  parts.push({ label: "Commerciële waarde", points: com, max: 10, why: `${comWhy[0].toUpperCase()}${comWhy.slice(1)} (aanname; wordt vervangen door GA4-conversies zodra die zijn ingesteld).`, basis: "aangenomen" })
-
-  // 6. Betrouwbaarheid van de bron
-  const rel = RELIABILITY_META[i.reliability]
-  parts.push({ label: "Betrouwbaarheid bron", points: rel.points, max: 10, why: `${rel.label}.`, basis: "afgeleid" })
+  // 8. Betrouwbaarheid van bronnen (5)
+  parts.push({ label: "Betrouwbaarheid bronnen", points: REL5[i.reliability], max: 5, why: `${RELIABILITY_META[i.reliability].label}.`, basis: "afgeleid" })
 
   let score = parts.reduce((s, p) => s + p.points, 0)
   const factors: string[] = []
+  // Logische beperkingen
+  const capAt = (max: number, why: string) => { if (score > max) { factors.push(`Maximaal ${max}: ${why}`); score = max } }
+  if (fit.points === 0) capAt(30, "valt buiten de dienstverlening van Gijs")
+  if (i.kind === "nieuws") capAt(40, "nieuws zonder klantvraag mag niet alleen door actualiteit hoog eindigen")
+  if (cov === "zelfde-vraag") capAt(50, "een bestaande pagina beantwoordt dezelfde vraag")
+  if (i.proposal) capAt(60, "de regelgeving is nog een voorstel")
+  if (i.origin === "groei" && !i.demand) capAt(60, "vroeg signaal van een groeiend artikel zonder gemeten zoekvraag: een onderzoeksrichting, geen bewezen kans")
   const cap = CAPACITY_META[i.capacity]
   if (cap.factor !== 1) { score *= cap.factor; factors.push(`Capaciteit: ${cap.label.toLowerCase()} (×${cap.factor.toLocaleString("nl-NL")})`) }
-  // Leren van afwijzingen: elke afgewezen kans telt één keer (×0,85), nooit lager dan ×0,5
   if (i.rejectedSimilar > 0) {
     const f = Math.max(0.5, Math.pow(0.85, i.rejectedSimilar))
     score *= f
@@ -499,8 +554,10 @@ export function jaccard(a: Set<string>, b: Set<string>) {
 // Een voorstel mag alleen getoond worden als samenvatting, score en zoekwoordtabel dezelfde cijfers gebruiken.
 export function consistencyIssues(i: Pick<ContentIdea, "score" | "score_parts" | "keywords" | "original" | "title">): string[] {
   const issues: string[] = []
-  const kwTotal = (i.keywords || []).reduce((s, k) => s + (k.impressions || 0), 0)
-  const demand = (i.score_parts || []).find(p => p.label === "Zoekvraag")
+  const v3 = (i.score_parts || []).find(p => p.label === "Zoekvraag (gemeten)")
+  // Model v3: alleen direct relevante zoekwoorden tellen; oud model: alle zoekwoorden in de tabel
+  const kwTotal = (i.keywords || []).filter(k => !v3 || k.relevance !== "indirect").reduce((s, k) => s + (k.impressions || 0), 0)
+  const demand = v3 || (i.score_parts || []).find(p => p.label === "Zoekvraag")
   if (!demand || demand.value === undefined) issues.push("Dit voorstel is gemaakt met een oudere rekenregel: de zoekvraag in de score is niet terug te voeren op de zoekwoordtabel. Het wordt bij de volgende scan opnieuw opgebouwd.")
   else if (demand.value !== kwTotal) issues.push(`De zoekvraag in de score (${demand.value.toLocaleString("nl-NL")} vertoningen) wijkt af van de zoekwoordtabel (${kwTotal.toLocaleString("nl-NL")}).`)
   const sum = (i.score_parts || []).reduce((s, p) => s + p.points, 0)

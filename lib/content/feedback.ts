@@ -9,7 +9,7 @@
 import { SERVICE_TERMS, type ContentIdea, type Impact, type Origin } from "./model"
 import type { Lesson } from "@/lib/learning"
 
-export type ReasonCode = "koppeling" | "doelgroep" | "bedrijfsnieuws" | "zoekvraag" | "actualiteit" | "regio" | "kortlopend" | "dubbel" | "indeling" | "onjuist" | "toon"
+export type ReasonCode = "koppeling" | "doelgroep" | "bedrijfsnieuws" | "zoekvraag" | "actualiteit" | "regio" | "kortlopend" | "dubbel" | "indeling" | "onjuist" | "toon" | "klantprobleem" | "voorstel" | "energiescan" | "technisch"
 
 export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effect: string; applies: boolean }> = {
   koppeling: {
@@ -65,6 +65,30 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
     pattern: /classificatie|ingedeeld|indeling|geen (nieuwe |echte )?regelgeving|geen daadwerkelijk|verkeerde? (soort|categorie)/i,
     effect: "Ter informatie: de indeling van nieuws (regels, subsidie, kosten) wordt nog niet automatisch bijgesteld.",
     applies: false,
+  },
+  klantprobleem: {
+    label: "Nieuws zonder klantprobleem",
+    pattern: /geen (klant)?(probleem|vraag)|zonder (klant)?(probleem|vraag)|niet (het )?probleem van|geen concrete (keuze|vraag)|alleen nieuws|puur nieuws/i,
+    effect: "Nieuwe kansen die alleen uit nieuws bestaan, zonder vraag of probleem van de woningeigenaar, krijgen een lagere score.",
+    applies: true,
+  },
+  voorstel: {
+    label: "Regelgeving is slechts een voorstel",
+    pattern: /(slechts|alleen|nog) (een )?voorstel|nog niet (vastgesteld|besloten|definitief)|ambtelijk|geen (vastgesteld|definitief) (beleid|besluit)|plannen van het kabinet/i,
+    effect: "Nieuwe kansen over regels of subsidies die nog een voorstel zijn, krijgen een lagere score.",
+    applies: true,
+  },
+  energiescan: {
+    label: "Geen natuurlijke koppeling met de energiescan",
+    pattern: /geen (natuurlijke |logische )?(koppeling|link|aansluiting) (met|naar) (de )?energiescan|leidt niet (tot|naar) (een )?(energiescan|aanvraag)|geen scan(aanvraag)?/i,
+    effect: "Nieuwe kansen met weinig kans op een energiescanaanvraag (regels zonder keuze, uitvoering, alleen nieuws) krijgen een lagere score.",
+    applies: true,
+  },
+  technisch: {
+    label: "Te technisch of te ver van de woningeigenaar",
+    pattern: /te technisch|te ver (af )?van|vakjargon|voor installateurs|voor vakmensen|te diep/i,
+    effect: "Nieuwe kansen met een technisch onderwerp (normen, vermogens, regeltechniek) krijgen een lagere score.",
+    applies: true,
   },
   onjuist: {
     label: "Feitelijk onjuist of onvoldoende onderbouwd",
@@ -207,7 +231,10 @@ export const nlF = (f: number) => f.toFixed(2).replace(/0$/, "").replace(".", ",
 
 // Wat betekent het geleerde voor een nieuwe kans? Elke afgewezen kans telt hooguit één keer mee
 // (×0,85), hoeveel redenen de toelichting ook bevat; de redenen zelf worden wel allemaal genoemd.
-export function feedbackEffects(l: Learned | undefined, d: { subject: string; summary?: string; whyNow?: string; origin: Origin; impact: Impact; regions: string[]; demand: number }) {
+// Technische onderwerpen (normen, vermogens, regeltechniek): ver van de vraag van een woningeigenaar
+export const TECHNICAL = /\bnen ?\d|norm(ering)?\b|vermogen|\bkw\b|\bscop\b|\bcop\b|bivalent|regeltechn|rendementsfactor|installateurs?\b|netcode|vakmensen/i
+
+export function feedbackEffects(l: Learned | undefined, d: { subject: string; summary?: string; whyNow?: string; origin: Origin; impact: Impact; regions: string[]; demand: number; kind?: string; proposal?: boolean }) {
   const matches: { label: string; ids: string[] }[] = []
   let actWeight = 1
   if (!l) return { matches, actWeight }
@@ -224,6 +251,14 @@ export function feedbackEffects(l: Learned | undefined, d: { subject: string; su
   if (reg && news && !d.regions.length) matches.push({ label: "landelijk nieuws", ids: ids(reg.quotes) })
   const biz = r.get("bedrijfsnieuws")
   if (biz && news && BUSINESS_NEWS.test(`${d.subject} ${d.summary || ""} ${d.whyNow || ""}`)) matches.push({ label: "bedrijfsnieuws (faillissement, claim, rechtszaak of overname)", ids: ids(biz.quotes) })
+  const kp = r.get("klantprobleem")
+  if (kp && d.kind === "nieuws") matches.push({ label: "nieuws zonder klantprobleem", ids: ids(kp.quotes) })
+  const vs = r.get("voorstel")
+  if (vs && d.proposal) matches.push({ label: "regelgeving is nog een voorstel", ids: ids(vs.quotes) })
+  const es = r.get("energiescan")
+  if (es && d.kind && ["E", "F", "nieuws"].includes(d.kind)) matches.push({ label: "weinig kans op een energiescanaanvraag", ids: ids(es.quotes) })
+  const te = r.get("technisch")
+  if (te && TECHNICAL.test(`${d.subject} ${d.summary || ""}`)) matches.push({ label: "te technisch voor de woningeigenaar", ids: ids(te.quotes) })
   const act = r.get("actualiteit")
   if (act && news && d.demand < 10) actWeight = factorFor(act.n)
   return { matches, actWeight }

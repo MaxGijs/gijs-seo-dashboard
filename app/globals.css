@@ -1060,6 +1060,11 @@ img, svg { display: block; max-width: 100%; }
 .ptable-kv tbody td { color: var(--green-800); }
 .summary-table { margin-top: 14px; background: rgba(255, 255, 255, .7); }
 .summary-table tbody td { font-weight: 600; }
+.insight-table tbody td { font-weight: 400; }
+.insight-table tbody th { width: 30%; vertical-align: top; }
+.insight-list { margin: 0; padding-left: 18px; }
+.idea-question { display: block; font-size: var(--fs-sm); color: var(--text-muted); font-style: italic; margin-top: 2px; }
+.insight-list li + li { margin-top: 3px; }
 .kpi-table .kpi-val { font-weight: 700; font-size: var(--fs-md, 15px); color: var(--green-800); white-space: nowrap; }
 .why-table tbody th { white-space: nowrap; }
 .why-table tbody th svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; color: var(--accent-700); }

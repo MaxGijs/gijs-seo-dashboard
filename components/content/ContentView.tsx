@@ -1,5 +1,6 @@
 "use client"
 
+import { CATEGORY_META } from "@/lib/content/customer"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -54,7 +55,7 @@ function sortValue(i: ContentIdea, tab: Tab, key: SortKey): number | string {
 }
 
 const ORIGIN_ICON: Record<Origin, React.ReactNode> = {
-  actualiteit: <Newspaper aria-hidden />, trend: <Globe aria-hidden />, zoekdata: <Search aria-hidden />, seizoen: <CalendarDays aria-hidden />, handmatig: <Lightbulb aria-hidden />, prestatie: <TrendingDown aria-hidden />,
+  actualiteit: <Newspaper aria-hidden />, trend: <Globe aria-hidden />, zoekdata: <Search aria-hidden />, seizoen: <CalendarDays aria-hidden />, handmatig: <Lightbulb aria-hidden />, prestatie: <TrendingDown aria-hidden />, groei: <TrendingUp aria-hidden />,
 }
 
 export function ago(iso: string | null | undefined) {
@@ -89,6 +90,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
         <span className="idea-tags">
           <span className="idea-origin">{ORIGIN_ICON[idea.origin]}{ORIGIN_META[idea.origin].label}</span>
           {idea.impact && idea.impact !== "overig" && <Badge tone="neutral">{IMPACT_META[idea.impact].label}</Badge>}
+          {idea.insight && <Badge tone={["A", "B", "C", "D", "E", "F"].includes(idea.insight.kind) ? "info" : "warning"} title={CATEGORY_META[idea.insight.kind]?.label}>{CATEGORY_META[idea.insight.kind]?.short}</Badge>}
           <Badge tone="neutral">{serviceLabel(idea.service)}</Badge>
           {idea.regions.length > 0 && <Badge tone="info">{idea.regions.map(r => r[0].toUpperCase() + r.slice(1)).join(", ")}</Badge>}
           {production && <Badge tone="success" dot>{STATUS_META[idea.status].label}</Badge>}
@@ -98,6 +100,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
         {merged.length > 0 && <span className="merged-banner"><Layers aria-hidden />Samengevoegd · {merged.length + 1} ideeën, één artikel</span>}
         <span className="idea-title">{idea.title}</span>
         {merged.length > 0 && <span className="merged-names">{merged.slice(0, 3).map(m => <span key={m.id}>+ {m.title}</span>)}{merged.length > 3 ? <span>en nog {merged.length - 3}</span> : null}</span>}
+        {idea.insight && idea.insight.question !== idea.title && <span className="idea-question">Klantvraag: {idea.insight.question}</span>}
         <span className="idea-why">{idea.why_now}</span>
         {idea.note && <span className="tcard-note" title={idea.note}><StickyNote aria-hidden /><span>{idea.note}</span></span>}
         <span className="idea-meta">

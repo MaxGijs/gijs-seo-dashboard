@@ -4,7 +4,7 @@
 // Resultaat: een "controleer en werk bij"-kans in Mijn taken. Er wordt nooit iets aan de site veranderd.
 
 import type { Impact, Reliability, SourceRef } from "./model"
-import { nlDate, termsInText, topicKeywords, type Ctx, type Draft } from "./build"
+import { nlDate, type Ctx, type Draft } from "./build"
 
 export interface Topic { id: string; label: string; terms: string[] }
 export const TOPICS: Topic[] = [
@@ -104,7 +104,6 @@ export function freshnessDrafts(pages: PageFacts[], news: NewsRef[], ctx: Ctx, n
     const sources: SourceRef[] = n
       ? [{ title: n.title, url: n.url, publisher: n.publisher || n.source_id, date: n.published_at, reliability: n.reliability }]
       : [{ title: `Eigen pagina ${main.path}`, url: `https://www.groeninjestraat.nl${main.path}`, publisher: "groeninjestraat.nl", date: now.toISOString(), reliability: "eigen-data" }]
-    const text = g.findings.map(f => f.sentence).join(" ")
     drafts.push({
       fingerprint: `actueel:${key}:${topics.map(t => t.id).sort().join("+")}${n ? "" : `:${now.getFullYear()}`}`,
       origin: "actualiteit",
@@ -114,7 +113,7 @@ export function freshnessDrafts(pages: PageFacts[], news: NewsRef[], ctx: Ctx, n
       service: null, impact: n?.impact || "regelgeving", regions: [],
       sources, ageDays: n ? Math.max(0, (now.getTime() - new Date(n.published_at).getTime()) / 86400000) : 0,
       reliability: n?.reliability || "eigen-data",
-      keywords: topicKeywords(termsInText(text, ctx.services), ctx.queries),
+      keywords: [],   // buildIdea beoordeelt de zoekwoorden op de klantvraag (direct/indirect)
       advice: "bijwerken", targetPage: main.path,
       adviceReason: `${why} Controleer ${pagesHit.length === 1 ? "deze pagina" : "deze pagina's"}: ${perPage}`,
       format: "Bestaande pagina bijwerken",

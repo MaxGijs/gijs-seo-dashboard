@@ -3,6 +3,7 @@
 import PageBehavior from "@/components/panel/PageBehavior"
 import Attachments from "@/components/Attachments"
 import ContentMergeSection from "./ContentMergeSection"
+import { CustomerInsight, KeywordRelevance } from "./CustomerInsight"
 import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, suggestGoal, suggestThreshold, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
@@ -93,7 +94,6 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
   const step = STATUS_META[idea.status].step
   const needed = requiredReviews(idea)
   const issues = consistencyIssues(idea)
-  const kwTotal = idea.keywords.reduce((s, k) => s + k.impressions, 0)
 
   // Titel aanpassen kan in elke fase (ook na accepteren); de werktitel in de briefing gaat mee
   const [titleEdit, setTitleEdit] = useState<string | null>(null)
@@ -237,7 +237,7 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
               <span className="summary-verdict"><Lightbulb aria-hidden />{idea.advice === "bijwerken" ? "Bestaande pagina bijwerken" : idea.advice === "niets" ? "Niets doen" : "Nieuw artikel schrijven"}</span>
               <p className="summary-task">{idea.why_now}</p>
               {idea.advice_note && <p className="summary-note">{idea.advice_note}</p>}
-              <table className="ptable ptable-kv summary-table">
+              {idea.insight ? <CustomerInsight idea={idea} score={score} /> : <table className="ptable ptable-kv summary-table">
                 <tbody>
                   <tr><th scope="row">Score</th><td><span className={`score-inline score-${scoreTone(score)}`}>{score}</span>{idea.score_override !== null && <span className="subtle"> (berekend {idea.score})</span>}</td></tr>
                   <tr><th scope="row">Prioriteit</th><td>{idea.priority ? idea.priority[0].toUpperCase() + idea.priority.slice(1) : "—"}</td></tr>
@@ -246,7 +246,7 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                   <tr><th scope="row">Commercieel</th><td>{idea.commercial_value?.split(":")[0]}</td></tr>
                   <tr><th scope="row">Bereik en autoriteit</th><td>{idea.reach_value}</td></tr>
                 </tbody>
-              </table>
+              </table>}
             </div>
           </section>
 
@@ -359,18 +359,7 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                 </table>
               </>
             )}
-            <p className="field-label" style={{ marginTop: 14 }}>Zoekwoorden waarop de zoekvraag is gebaseerd <span className="subtle">(Search Console, 28 dagen)</span></p>
-            {idea.keywords.length > 0 ? (
-              <div className="kw-scroll">
-                <table className="ptable">
-                  <thead><tr><th>Zoekwoord</th><th className="num">Vertoningen</th><th className="num">Klikken</th><th className="num">Positie</th></tr></thead>
-                  <tbody>{idea.keywords.map(k => <tr key={k.query}><td>{k.query}</td><td className="num">{num(k.impressions)}</td><td className="num">{num(k.clicks)}</td><td className="num">{k.position ? pos(k.position) : "—"}</td></tr>)}</tbody>
-                  <tfoot><tr><td><strong>Totaal ({idea.keywords.length})</strong></td><td className="num"><strong>{num(kwTotal)}</strong></td><td className="num"><strong>{num(idea.keywords.reduce((s, k) => s + k.clicks, 0))}</strong></td><td /></tr></tfoot>
-                </table>
-              </div>
-            ) : (
-              <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Geen zoekwoorden in Search Console die precies over dit onderwerp gaan. Dat telt als 0 punten voor zoekvraag; het bereik is onzeker.</p>
-            )}
+            <KeywordRelevance keywords={idea.keywords} />
           </section>
 
           <section className="psec" aria-labelledby="cp-risk">

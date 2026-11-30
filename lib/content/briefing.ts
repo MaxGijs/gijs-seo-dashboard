@@ -30,10 +30,12 @@ export function buildBriefing(idea: ContentIdea, learned: string[] = [], style: 
   if (idea.regions?.length) L.push(`REGIO: ${idea.regions.join(", ")}.`)
   L.push(`DOEL: ${idea.goal || ""}`)
   L.push(`CALL-TO-ACTION: ${idea.cta || "Plan een energiescan"}.`)
-  if (idea.keywords?.length) {
+  if (idea.insight?.question) L.push(`KLANTVRAAG die het artikel beantwoordt: ${idea.insight.question}`)
+  const directKw = (idea.keywords || []).filter(k => k.relevance !== "indirect")
+  if (directKw.length) {
     L.push("")
     L.push("ZOEKWOORDEN waarop mensen nu zoeken (Search Console, 28 dagen; verwerk de belangrijkste natuurlijk in titel, tussenkoppen en tekst):")
-    idea.keywords.slice(0, 8).forEach(k => L.push(`- ${k.query} (${k.impressions} vertoningen${k.position ? `, positie ${String(k.position).replace(".", ",")}` : ""})`))
+    directKw.slice(0, 8).forEach(k => L.push(`- ${k.query} (${k.impressions} vertoningen${k.position ? `, positie ${String(k.position).replace(".", ",")}` : ""})`))
   }
   L.push("")
   L.push(`BESTAANDE CONTENT: ${idea.advice_note || ""}`)

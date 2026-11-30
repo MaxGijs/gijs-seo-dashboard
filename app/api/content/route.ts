@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSupabase, requireUser, supabaseConfigured } from "@/lib/server/guard"
 import { buildIdea, siteContext, sourceOverview } from "@/lib/server/content"
-import { termsInText, topicKeywords } from "@/lib/content/build"
 import { impactOf, PROVINCES, regionsIn, RELIABILITY_META, reliabilityOf, servicesIn, SCAN_SERVICE } from "@/lib/content/model"
 
 export const maxDuration = 30
@@ -80,7 +79,8 @@ export async function POST(req: Request) {
     ageDays: null, reliability: best ? best.reliability : "medewerker",
     format: body.format || undefined,
     urgency,
-    keywords: topicKeywords(termsInText(text, ctx.services), ctx.queries),
+    keywords: [],
+    question: question && question.length <= 120 ? question : undefined,
     titleOverride: [{ angle: body.angle || "neutraal", title }],
   }, ctx)
   if ("issues" in row) return NextResponse.json({ error: `Controle mislukt: ${(row as any).issues.join(" ")}` }, { status: 500 })
