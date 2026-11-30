@@ -22,7 +22,6 @@ import { assessNews, type NewsAssessment } from "@/lib/content/customer"
 import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/lib/content/questions"
 import { SCORE_MODEL } from "@/lib/content/model"
 import { prettySlug } from "@/lib/pages"
-import { CONTENT_MODEL_VERSION } from "@/lib/content/model"
 import { freshnessDrafts, type NewsRef } from "@/lib/content/freshness"
 import { readPageFacts, refreshPageFacts } from "./freshness"
 import { decayDrafts, mayExpire, type DecayPage } from "@/lib/content/refresh"
@@ -284,7 +283,7 @@ export async function scanContent() {
   //     berekenen met het huidige model. De oude score blijft zichtbaar in score_history (niet stilzwijgend).
   //     Nieuws dat de kritischere nieuwsfilter niet meer haalt, wordt gearchiveerd met de reden erbij.
   const { data: stale } = await sb.from("content_ideas").select("*").eq("status", "nieuw").is("score_override", null).is("briefing", null)
-  const outdated = (stale || []).filter((i: any) => (i.original?.version ?? 1) !== CONTENT_MODEL_VERSION && i.title === i.original?.title && !(i.feedback || []).length) as ContentIdea[]
+  const outdated = (stale || []).filter((i: any) => (i.score_model || "v2") !== SCORE_MODEL && i.title === i.original?.title && !(i.feedback || []).length) as ContentIdea[]
   let herberekend = 0, herberekendGearchiveerd = 0
   for (const old of outdated) {
     const at = new Date().toISOString()
@@ -313,7 +312,6 @@ export async function scanContent() {
     const { error: upErr } = await sb.from("content_ideas").update({
       keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model, score_history: history,
       intent: b.intent, commercial_value: b.commercial_value, reach_value: b.reach_value, advice: b.advice, advice_note: b.advice_note, target_page: b.target_page,
-      original: { ...(old.original || {}), version: CONTENT_MODEL_VERSION, rescoredAt: at },
     }).eq("id", old.id)
     if (upErr) throw new Error(`herberekenen: ${upErr.message}`)
     herberekend++
