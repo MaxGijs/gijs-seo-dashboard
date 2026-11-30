@@ -120,6 +120,7 @@ export interface ContentIdea {
   // Nieuwe artikelen: 7, 14, 28 en (bij SEO-doel of te weinig data) 56 dagen. Bijgewerkte pagina's: evals.update
   evals: Partial<Record<"d7" | "d14" | "d28" | "d56", Eval>> & { update?: UpdateMeasure | null }
   success_plan?: import("./plan").SuccessPlan | null   // doel en succesgrens, vastgelegd bij publicatie
+  execution?: { kind: "aanvulling"; page: string; note: string | null; by: string; at: string; advice_before: string } | null   // anders uitgevoerd dan geadviseerd
   owner?: string | null
   original: any
 }

@@ -160,6 +160,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const date = String(body.date || now.slice(0, 10))
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date) > new Date()) return bad("Ongeldige publicatiedatum")
       patch = { status: "gepubliceerd", published_url: url, published_at: date }
+      // Uitgevoerd als aanvulling op een bestaande pagina in plaats van een nieuw artikel: dan meten we die
+      // pagina vóór en na (zoals bij "bestaande pagina bijwerken"), zonder doel en succesgrens van een artikel.
+      if (body.as_update === true && cur.advice !== "bijwerken") {
+        const page = url.replace(/^https:\/\/(www\.)?groeninjestraat\.nl/i, "").replace(/[?#].*$/, "").replace(/(.)\/$/, "$1") || "/"
+        patch.advice = "bijwerken"
+        patch.target_page = page
+        patch.execution = { kind: "aanvulling", page, note: body.note ? String(body.note).trim().slice(0, 600) || null : null, by: who, at: now, advice_before: cur.advice || "nieuw" }
+        break
+      }
       if (body.plan) { const plan = cleanPlan(body.plan, who, false); if (typeof plan === "string") return bad(plan); patch.success_plan = plan }
       break
     }
