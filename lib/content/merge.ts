@@ -60,6 +60,7 @@ export function similarity(a: Lite, b: Lite): string | null {
   if (a.id === b.id) return null
   const m = sameMainQuestion({ title: qOf(a), subject: a.title }, { title: qOf(b), subject: b.title })
   if (m.same) return m.why.replace(/\.$/, "")
+  if (m.differentGoal) return null   // zelfde maatregel, ander doel (bijv. rendement tegenover noodstroom)
   const qa = directQ(a), shared = [...directQ(b)].filter(q => qa.has(q)).length
   // Verwant maar een andere hoofdvraag: alleen samenvoegen bij duidelijk dezelfde gemeten zoekvraag
   if (!m.related) return null

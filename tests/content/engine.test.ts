@@ -210,3 +210,48 @@ test("nieuws: misleiding bij verduurzamen wordt een waarschuwing op een bestaand
 test("nieuws: algemeen begrotingsnieuws zonder gevolg voor de woningeigenaar wordt afgewezen", () => {
   assert.equal(assessNews("Prinsjesdag: investeringen in klimaat en energie", "Het kabinet investeert in een duurzame economie en de aanpak van netcongestie.").decision, "afwijzen")
 })
+
+// ── Hoofdvraag gaat voor nieuwsbron en dienstwoorden ────────────────────────
+
+import { classify, sameMainQuestion } from "../../lib/content/customer"
+
+test("een expliciete vraag over stroomuitval is geen 'nieuws zonder klantvraag'", () => {
+  const k = classify("Heb je een thuisbatterij nodig als de stroom uitvalt?").kind
+  assert.ok(!["nieuws", "reparatie"].includes(k), k)
+  assert.notEqual(classify("Wat doe je bij een stroomstoring?").kind, "reparatie")
+  const b = build(draft("Heb je een thuisbatterij nodig als de stroom uitvalt?"))
+  assert.notEqual(b.insight.kind, "nieuws")
+  assert.ok(b.score > 40, `score ${b.score}`)   // niet afgetopt als nieuws
+})
+
+test("de hoofdvraag in de titel gaat voor de indeling van het nieuwsbericht", () => {
+  const b = build(draft("Nieuwe Denk vooruit-campagne om je voor te bereiden op een noodsituatie", {
+    origin: "actualiteit", ageDays: 3, reliability: "overheid", summary: "De overheid vraagt mensen zich voor te bereiden op 72 uur zonder stroom.",
+    titleOverride: [{ angle: "neutraal", title: "Heb je een thuisbatterij nodig als de stroom uitvalt?" }],
+    assessment: { decision: "relevant", kind: "nieuws", question: null, reasons: [], proposal: false, temporary: false, warning: false } as any,
+  }))
+  assert.notEqual(b.insight.kind, "nieuws")
+  assert.equal(b.insight.question, "Heb je een thuisbatterij nodig als de stroom uitvalt?")
+})
+
+test("standaardzinnen achter een nieuwskop maken er geen klantvraag van", () => {
+  assert.equal(classify("Animo voor thuisbatterijen groeit: wat betekent dit voor jou?").kind, "nieuws")
+  const b = build(draft("Vorst legt druk op cv-markt", { kind: undefined, assessment: { decision: "afwijzen", kind: "reparatie", question: null, reasons: [], proposal: false, temporary: false, warning: false } as any, titleOverride: [{ angle: "neutraal", title: "Vorst legt druk op cv-markt: wat betekent dit voor jou?" }] }))
+  assert.equal(b.insight.kind, "reparatie")
+})
+
+test("thuisbatterij voor rendement en voor noodstroom zijn geen duplicaten", () => {
+  const m = sameMainQuestion({ title: "Is een thuisbatterij rendabel na het einde van salderen?" }, { title: "Heb je een thuisbatterij nodig als de stroom uitvalt?" })
+  assert.equal(m.same, false)
+  assert.equal(m.differentGoal, true)
+  const L = (id: string, title: string) => ({ id, title, status: "nieuw", service: "thuisbatterij", impact: "advies", keywords: [{ query: "thuisbatterij", impressions: 90, clicks: 0, position: 8, relevance: "direct" }, { query: "thuisbatterij kopen", impressions: 40, clicks: 0, position: 9, relevance: "direct" }], sources: [], regions: [], related_pages: [], why_now: "", summary: "", score: 60, priority: "middel", target_page: null, advice: "nieuw" } as any)
+  assert.equal(similarity(L("a", "Is een thuisbatterij rendabel na het einde van salderen?"), L("b", "Heb je een thuisbatterij nodig als de stroom uitvalt?")), null)
+  // Wel dezelfde vraag anders geformuleerd
+  assert.equal(sameMainQuestion({ title: "Wat doet een thuisbatterij bij stroomuitval?" }, { title: "Heb je een thuisbatterij nodig als de stroom uitvalt?" }).same, true)
+})
+
+test("'nieuws zonder klantvraag' alleen als er echt geen vraag of keuze is", () => {
+  assert.equal(classify("Verkoop warmtepompen bereikt record").kind, "nieuws")
+  assert.notEqual(classify("Is een warmtepomp nodig in een nieuwbouwhuis?").kind, "nieuws")
+  assert.notEqual(classify("Werkt een thuisbatterij zonder zonnepanelen?").kind, "nieuws")
+})

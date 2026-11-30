@@ -39,6 +39,7 @@ export const CONCEPTS: Concept[] = [
   { id: "salderen", label: "salderen", kind: "thema", re: /salder/, family: "stroom" },
   { id: "nettarieven", label: "nettarieven", kind: "thema", re: /nettarie|netbeheerkost|dynamisch (net)?tarie|capaciteitstarie|terugleverkost|terugleververgoeding|netbeheerder.{0,40}tarie|tarie.{0,30}netbeheerder/, family: "stroom" },
   { id: "stroomnet", label: "stroomnet", kind: "thema", re: /stroomnet|netcongestie|vol (stroom)?net|aansluiting (te )?verzwar|zwaardere aansluiting|verzwaren van (de|je|mijn) aansluiting/, family: "stroom" },
+  { id: "stroomuitval", label: "stroomuitval en noodstroom", kind: "thema", re: /stroomuitval|stroomstoring|stroom (uit)?valt|valt de stroom uit|uitval van (de )?stroom|zonder stroom|black-?out|noodstroom|back-?up ?stroom|eilandmodus|noodsituatie|denk vooruit/, family: "stroom" },
   { id: "energiescan", label: "energiescan en advies", kind: "thema", re: /energiescan|energieadvies|maatwerkadvies|energielabel|waar (moet ik )?begin|eerst(e stap)?/ },
   { id: "geluid", label: "geluid", kind: "thema", re: /geluid|lawaai|herrie|decibel/ },
   { id: "ruimte", label: "woningtype en ruimte", kind: "thema", re: /rijtjeshuis|tussenwoning|hoekwoning|kleine tuin|weinig ruimte|appartement|buitenunit|zonder kruipruimte/ },
@@ -82,7 +83,7 @@ export const CATEGORY_META: Record<Kind, { label: string; short: string }> = {
 
 const RE = {
   A: /waarom (blijft|is|wordt|heb|krijg|voelt|zijn)|koude? (huis|voeten|vloer|muur|muren|kamer)|(huis|woning|kamer) (wordt|blijft) (niet warm|koud)|niet warm|tocht|vocht|schimmel|condens|beslagen|afkoel|koelt snel|warmteverlies|stookkosten|hoge (energie)?rekening|water in (de |mijn )?kruipruimte|muffe? lucht/,
-  B: /geschikt|past (dit|het)? ?bij|(kun|kan) (je|ik|een|mijn) .{0,40}(isoleren|isolatie|plaatsen|installeren|leggen|vervangen|in een|op een|zonder|met een|bij een)|is (mijn|een|het) .{0,30}(mogelijk|geschikt)|mag (ik|je)|zonder kruipruimte|in een (rijtjeshuis|oude woning|appartement)|rijtjeshuis|oude woning|van binnenuit|iets voor (een|mijn|ons)|(werkt|kan) .{0,30} (in|bij|op) (een|mijn) (appartement|rijtjeshuis|jaren 30|oud|plat dak)|in een appartement/,
+  B: /geschikt|(heb|heeft|hebben) (je|ik|we|u)? ?.{0,40}nodig|is (een|het|mijn) .{0,40}nodig|nodig (als|bij|voor|om)|(heeft|heb) .{0,30}\bzin\b|zin (als|bij|voor|met)|wat (heb|moet) (je|ik) (in huis|klaar)|past (dit|het)? ?bij|(kun|kan) (je|ik|een|mijn) .{0,40}(isoleren|isolatie|plaatsen|installeren|leggen|vervangen|in een|op een|zonder|met een|bij een)|is (mijn|een|het) .{0,30}(mogelijk|geschikt)|mag (ik|je)|zonder kruipruimte|in een (rijtjeshuis|oude woning|appartement)|rijtjeshuis|oude woning|van binnenuit|iets voor (een|mijn|ons)|(werkt|kan) .{0,30} (in|bij|op) (een|mijn) (appartement|rijtjeshuis|jaren 30|oud|plat dak)|in een appartement/,
   C: /kost|prijs|bespa[ar]|terugverdien|rendabel|rendement|geld waard|scheelt|opbrengst|wat levert/,
   D: /\bbeste\b|\bof\b.{2,40}\?|\bvs\.?\b|versus|verschil|vergelijk|welke (eerst|maatregel|kiezen|is beter|beste)|wat (eerst|is beter)|beste keuze|eerste stap|waar (moet ik )?begin/,
   E: /subsidie|isde|warmtefonds|salder|nettarie|regel|wet\b|wetgeving|verplicht|verbod|norm\b|vanaf 20\d\d|per 20\d\d|in 20\d\d|nieuwe|kabinet|ems\b|slimme/,
@@ -92,13 +93,31 @@ const RE = {
 const REPAIR = /storing|kapot|defect|reparatie|repareren|monteur|\blekt\b|\blekkage|doet het niet|bevroren|\bvorst(schade)?\b|uitgevallen|foutcode|\bdruk (te )?laag/
 const REPAIR_OBJECT = /cv[- ]?ketel|ketel|leiding|radiator|boiler|warmtepomp|omvormer/
 
+// Standaardvragen die het systeem zelf achter een nieuwskop zet: geen echte klantvraag
+export const GENERIC_SUFFIX = /:\s*(moet je nu iets doen|wat betekent dit voor j(ou|e)( huis)?|wat kost het jou|dit verandert er|wat nu)\?$/i
+const QUESTION_FORM = /\?\s*$|^(wat|hoe|waarom|wanneer|welke|welk|hoeveel|kan|kun|is|zijn|moet|heb|heeft|wordt|mag|waar|wil)\b/
+const OUTAGE = /stroomstoring|stroomuitval|stroom (uit)?valt|valt de stroom uit|uitval van (de )?stroom/g
+const PROBLEM_THEMES = ["vocht", "koud", "geluid", "kruipruimte", "stroomuitval"]
 export function classify(text: string): { kind: Kind; all: Category[] } {
   const t = norm(text)
-  if (REPAIR.test(t) && REPAIR_OBJECT.test(t) && !/vervang|nieuwe|kiezen|overstap|in plaats van/.test(t)) return { kind: "reparatie", all: [] }
+  const tr = t.replace(OUTAGE, " ")   // stroomuitval op het net is geen storing aan een installatie
+  if (REPAIR.test(tr) && REPAIR_OBJECT.test(tr) && !/vervang|nieuwe|kiezen|overstap|in plaats van/.test(tr)) return { kind: "reparatie", all: [] }
   const all = (["A", "B", "C", "D", "E", "F"] as Category[]).filter(k => RE[k].test(t))
   // Volgorde = prioriteit: een probleem gaat voor geschiktheid, dat voor kosten, enzovoort
-  return { kind: all[0] || "nieuws", all }
+  if (all.length) return { kind: all[0], all }
+  // Geen patroon, maar wel een echte vraag over een onderwerp van de woning: dan is het geen "nieuws".
+  // Soort afleiden uit het onderwerp (probleem → A, kosten → C, regels → E, maatregel → B).
+  const raw = text.trim()
+  const c = conceptsIn(t)
+  if (c.length && !GENERIC_SUFFIX.test(raw) && QUESTION_FORM.test(norm(raw))) {
+    const k: Category = c.some(x => PROBLEM_THEMES.includes(x)) ? "A" : c.includes("kosten") ? "C" : c.some(x => ["subsidie", "salderen", "nettarieven"].includes(x)) ? "E" : "B"
+    return { kind: k, all: [k] }
+  }
+  return { kind: "nieuws", all: [] }
 }
+
+// Is dit een echte klantvraag (niet een standaardzin van het systeem achter een nieuwskop)?
+export const isCustomerQuestion = (title: string) => /\?\s*$/.test(title.trim()) && !GENERIC_SUFFIX.test(title.trim())
 
 // ── Zoekwoordrelevantie ─────────────────────────────────────────────────────
 
@@ -175,9 +194,10 @@ export function newsQuestion(text: string, kind: Kind, concepts: string[]): stri
   const m = kindOf(concepts, "maatregel").filter(c => c !== ISO)
   const what = m.length ? conceptLabel(m[0]) : concepts.includes(ISO) ? "isolatie" : null
   if (WARNING.test(norm(text)) && what) return `Waar moet ik op letten als ik ${what === "thuisbatterij" ? "een thuisbatterij" : what === "warmtepomp" ? "een warmtepomp" : what} wil kopen?`
+  if (concepts.includes("stroomuitval")) return m.includes("thuisbatterij") || /batterij/.test(norm(text)) ? "Heb je een thuisbatterij nodig als de stroom uitvalt?" : what ? `Wat doet ${["warmtepomp", "thuisbatterij"].includes(m[0]) ? "een " : ""}${what} als de stroom uitvalt?` : "Wat kun je als woningeigenaar doen bij stroomuitval?"
   if (concepts.includes("salderen")) return `Wat betekent het einde van salderen voor mij${concepts.includes("thuisbatterij") ? " en heeft een thuisbatterij dan zin" : concepts.includes("slimme-apparaten") ? " en helpen slimme apparaten" : ""}?`
   if (concepts.includes("nettarieven")) return "Wordt mijn energierekening hoger door de nieuwe nettarieven, en wat kan ik doen?"
-  if (concepts.includes("subsidie") && what) return `Welke subsidie krijg ik voor ${what} en wat verandert er?`
+  if (concepts.includes("subsidie") && what) return `Welke subsidie krijg ik voor ${["warmtepomp", "thuisbatterij", "cv-ketel"].includes(m[0]) ? "een " : ""}${what} en wat verandert er?`
   if (concepts.includes("subsidie")) return "Op welke subsidie heb ik recht als ik mijn huis verduurzaam, en wat verandert er?"
   if (concepts.includes("stroomnet") && /aansluiting (te )?verzwar|zwaardere aansluiting|verzwaren van/.test(norm(text))) return `Moet ik mijn stroomaansluiting verzwaren${what ? ` voor ${["warmtepomp", "thuisbatterij"].includes(m[0]) ? "een " : ""}${what}` : ""}?`
   if (concepts.includes("stroomnet")) return what ? `Kan ik nog ${["warmtepomp", "thuisbatterij"].includes(m[0]) ? "een " : ""}${what} nemen als het stroomnet vol is?` : "Kan ik nog verduurzamen als het stroomnet vol is?"
@@ -206,8 +226,12 @@ export function assessNews(title: string, summary: string, existingAnswer?: stri
   // Algemeen beleidsnieuws (begroting, kabinetsinvesteringen) zonder maatregel of gevolg voor huishoudens
   if (/prinsjesdag|miljoenennota|begroting|kabinet investeert|investeringen/.test(head) && !HOUSEHOLD.test(t) && !kindOf(concepts, "maatregel").length)
     return { ...base, decision: "afwijzen", kind: "nieuws", question: null, reasons: ["Algemeen beleidsnieuws zonder maatregel of concreet gevolg voor de woningeigenaar."] }
-  const kind: Kind = k0 === "nieuws" && concepts.some(c => ["subsidie", "salderen", "nettarieven", "stroomnet"].includes(c)) ? "E" : k0
-  const question = newsQuestion(text, kind, concepts)
+  const k1: Kind = k0 === "nieuws" && concepts.some(c => ["subsidie", "salderen", "nettarieven", "stroomnet"].includes(c)) ? "E" : k0
+  // Een kop die zelf een klantvraag is, is de hoofdvraag; anders afleiden uit het bericht
+  const question = (isCustomerQuestion(title) ? title.trim() : null) || newsQuestion(text, k1, concepts)
+  // De soort volgt de hoofdvraag (niet losse woorden als "nieuwe" in het bericht)
+  const kq = question ? classify(question).kind : null
+  const kind: Kind = kq && !["nieuws", "reparatie", "buiten"].includes(kq) ? kq : k1
   if (warning && question) {
     reasons.push("Waarschuwing of misleiding rond een dienst van Gijs: hoort als waarschuwing op de bestaande dienstpagina, niet als los nieuwsartikel.")
     return { ...base, decision: "bijwerken", kind: "D", question, reasons }
@@ -266,9 +290,15 @@ export function scanChance(kind: Kind, concepts: string[]): { points: number; te
 }
 
 // Zelfde hoofdvraag? Gedeelde algemene termen (zonnepanelen, warmtepomp) zijn niet genoeg.
-export function sameMainQuestion(a: { title: string; subject?: string | null }, b: { title: string; subject?: string | null }): { same: boolean; related: boolean; why: string } {
+export function sameMainQuestion(a: { title: string; subject?: string | null }, b: { title: string; subject?: string | null }): { same: boolean; related: boolean; why: string; differentGoal?: boolean } {
   const ca = focusOf(a.title, a.subject).concepts, cb = focusOf(b.title, b.subject).concepts
   const ka = classify(a.title).kind, kb = classify(b.title).kind
+  // Een ander doel bij dezelfde maatregel is een andere hoofdvraag: thuisbatterij voor rendement ≠ voor noodstroom
+  const ta = kindOf(ca, "thema"), tb = kindOf(cb, "thema")
+  if (ta.length && tb.length && !ta.some(x => tb.includes(x))) {
+    const shared = ca.filter(c => cb.includes(c))
+    return { same: false, related: shared.length > 0, why: `${shared.length ? `Zelfde maatregel (${shared.map(conceptLabel).join(", ")}), maar` : "Ander onderwerp en"} een ander doel: ${ta.map(conceptLabel).join(", ")} tegenover ${tb.map(conceptLabel).join(", ")}.`, differentGoal: true }
+  }
   const inter = ca.filter(c => cb.includes(c)), uni = new Set([...ca, ...cb])
   const j = uni.size ? inter.length / uni.size : 0
   // Brede maatregelen alleen zijn geen gedeelde hoofdvraag; een gedeeld thema (subsidie, vocht, EMS) wel

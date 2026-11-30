@@ -29,8 +29,12 @@ export const CONTENT_MODEL_VERSION = 3
 // Scoremodel: staat bij elke kans (score_model), zodat duidelijk blijft volgens welk model een score is berekend.
 // v2 = oud model (actualiteit 25, dienst 20, zoekvraag 20, gevolgen 15, commercieel 10, bron 10).
 // v3 = klantvraaggestuurd (klantprobleem 25, aansluiting 20, zoekvraag en groei 20, energiescan 15, meerwaarde 10, actualiteit 5, bron 5).
-export const SCORE_MODEL = "v3"
-export const SCORE_MODELS: Record<string, string> = { v2: "v2 · nieuwsgericht (tot nov 2026)", v3: "v3 · klantvraaggestuurd (vanaf 30 nov 2026)" }
+export const SCORE_MODEL = "v3.1"
+export const SCORE_MODELS: Record<string, string> = {
+  v2: "v2 · nieuwsgericht (tot nov 2026)",
+  v3: "v3 · klantvraaggestuurd (30 nov 2026)",
+  "v3.1": "v3.1 · indeling op de hoofdvraag (vanaf 30 nov 2026)",
+}
 // relevance: alleen "direct" telt mee voor de zoekvraag; "indirect" is context. Zonder veld = oud model (alles telde).
 export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect"; why?: string }
 // Klantvraag-analyse bij een kans (model v3): wat wil de woningeigenaar weten en hoe zeker is dat?

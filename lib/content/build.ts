@@ -15,7 +15,7 @@ import {
 import { explainedRejection, feedbackEffects, noteOf, REASONS, type Learned } from "./feedback"
 import { PREFERENCE_MIN } from "@/lib/learning"
 import { coverageText, type Coverage } from "./coverage"
-import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
+import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, GENERIC_SUFFIX, isCustomerQuestion, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
 import { SCORE_MODEL, type Insight } from "./model"
 
 export const dayMs = 86400000
@@ -270,11 +270,21 @@ const WHY: Record<Kind, (c: string[]) => string> = {
 export function buildIdea(d: Draft, ctx: Ctx) {
   const capacity = (d.service && ctx.capacity.get(d.service)) || "normaal"
   // Klantvraag en hoofdonderwerp
-  const head = d.question || d.subject
+  // De hoofdvraag bepaalt de soort, niet de nieuwsbron of losse dienstwoorden. Een expliciete klantvraag in de
+  // titel (geen standaardzin als "wat betekent dit voor jou?") gaat voor de indeling van het nieuwsbericht.
+  const explicit = [d.question, d.titleOverride?.[0]?.title, d.subject].find(x => x && isCustomerQuestion(x)) || null
+  const head = d.question || explicit || d.subject
   const news = d.origin === "actualiteit" || d.origin === "trend"
-  const kind: Kind = d.kind || d.assessment?.kind || classify(`${head}${news ? ` ${d.summary}` : ""}`).kind
+  const fromQuestion = explicit ? classify(explicit).kind : null
+  const fromText = classify(`${head}${news && !explicit ? ` ${d.summary}` : ""}`).kind
+  const a = d.assessment?.kind
+  const kind: Kind = d.kind
+    || (a === "reparatie" || a === "buiten" ? a : null)
+    || (fromQuestion && fromQuestion !== "nieuws" ? fromQuestion : null)
+    || (a && a !== "nieuws" ? a : null)
+    || fromText
   const focus = focusOf(head, d.subject)
-  const question = d.question || d.assessment?.question || questionOf(d.titleOverride?.[0]?.title || d.subject, kind, focus.concepts)
+  const question = d.question || explicit?.replace(GENERIC_SUFFIX, "?") || d.assessment?.question || questionOf(d.titleOverride?.[0]?.title || d.subject, kind, focus.concepts)
   // Zoekwoorden: alleen wat inhoudelijk bij de vraag hoort. Direct telt mee, indirect is context.
   const kw: KeywordRef[] = d.fixedKeywords ? d.keywords : rateKeywords(ctx.queries, { ...focus, place: !!d.targetPage?.startsWith("/regio/") }, placeTest(ctx))
   const direct = directOnly(kw), indirect = kw.filter(k => k.relevance === "indirect")
