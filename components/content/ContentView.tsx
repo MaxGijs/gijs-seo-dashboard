@@ -291,7 +291,7 @@ export default function ContentView() {
     setScanning(true)
     try {
       const res = await fetch("/api/content/scan", { method: "POST" })
-      const json = await res.json()
+      const json = await res.json().catch(() => ({ error: res.status === 504 || res.status >= 500 ? "de scan duurde te lang of de server gaf een fout. Probeer het over een paar minuten opnieuw." : `onverwacht antwoord (HTTP ${res.status})` }))
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
       toast(json.nieuweKansen ? `${json.nieuweKansen} nieuwe ${json.nieuweKansen === 1 ? "kans" : "kansen"} gevonden` : "Geen nieuwe kansen sinds de vorige scan", json.nieuweKansen ? "success" : "info")
       await load()

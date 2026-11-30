@@ -251,10 +251,19 @@ export async function scanContent() {
   //      Onaangeroerde kansen die alleen op nu-irrelevante berichten steunen, worden gearchiveerd.
   const { data: stored } = await sb.from("content_news").select("id, title, summary, relevant, idea_id, assessment").gte("published_at", new Date(Date.now() - MAX_AGE_DAYS * dayMs).toISOString())
   const flips: { id: string; relevant: boolean; note: string }[] = []
+  // Alleen schrijven wat verandert: een omgeslagen oordeel, of een nieuwe beoordeling bij een bericht dat de
+  // eerste controle haalt. Niet elk bericht apart bijwerken (duizenden berichten → time-out).
+  const writes: { id: string; fields: Record<string, unknown> }[] = []
   for (const n of stored || []) {
     const j = judgeNews(n.title, n.summary || "", ctx.services)
-    if (j.relevant !== n.relevant) flips.push({ id: n.id, relevant: j.relevant, note: j.note })
-    if (j.relevant !== n.relevant || !n.assessment) await sb.from("content_news").update({ relevant: j.relevant, relevance_note: j.note, assessment: j.assessment }).eq("id", n.id)
+    if (j.relevant !== n.relevant) {
+      flips.push({ id: n.id, relevant: j.relevant, note: j.note })
+      writes.push({ id: n.id, fields: { relevant: j.relevant, relevance_note: j.note, assessment: j.assessment } })
+    } else if (j.assessment && !n.assessment) writes.push({ id: n.id, fields: { relevance_note: j.note, assessment: j.assessment } })
+  }
+  writes.sort((a, b) => Number("relevant" in b.fields) - Number("relevant" in a.fields))   // omgeslagen oordelen eerst
+  for (let i = 0; i < Math.min(writes.length, 300); i += 15) {
+    await Promise.all(writes.slice(i, i + 15).map(w => sb.from("content_news").update(w.fields).eq("id", w.id)))
   }
   const nowIrrelevant = new Set(flips.filter(f => !f.relevant).map(f => f.id))
   let gearchiveerd = 0
