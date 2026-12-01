@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { CalendarClock, ChevronRight, FlaskConical, Newspaper, Pencil, Search } from "lucide-react"
 import { useWorkspace } from "@/lib/workspace"
 import { useContentIdeas } from "@/lib/content/useContent"
+import { CONTENT_TYPES, contentTypeLabel, contentTypeOf, type ContentType } from "@/lib/content/contentType"
 import { ArticleResults } from "@/components/content/ContentPanel"
 import type { Experiment } from "@/lib/types"
 import { dateLong, dateShort, num, pct, pos } from "@/lib/format"
@@ -90,12 +91,19 @@ function Learned({ experiments: all }: { experiments: Experiment[] }) {
 // Contentkansen die gepubliceerd zijn (en dus gemeten worden)
 function ContentExperiments() {
   const { ideas, error } = useContentIdeas()
-  const published = useMemo(() => (ideas || []).filter(i => i.status === "gepubliceerd" && i.published_at)
+  const router = useRouter()
+  const params = useSearchParams()
+  const typeTab = (["artikel", "pagina", "overig"].includes(params.get("type") || "") ? params.get("type") : "alle") as ContentType | "alle"
+  const all = useMemo(() => (ideas || []).filter(i => i.status === "gepubliceerd" && i.published_at)
     .sort((a, b) => (b.published_at! < a.published_at! ? -1 : b.published_at! > a.published_at! ? 1 : 0)), [ideas])
+  const count = (t: ContentType) => all.filter(i => contentTypeOf(i) === t).length
+  const published = typeTab === "alle" ? all : all.filter(i => contentTypeOf(i) === typeTab)
+  // Bij overig: welke soorten zitten erin (zodat "overig" niet één grote hoop wordt)
+  const otherKinds = [...all.filter(i => contentTypeOf(i) === "overig").reduce((m, i) => { const k = i.content_type_note?.trim() || "Niet omschreven"; m.set(k, (m.get(k) || 0) + 1); return m }, new Map<string, number>())]
 
   if (error) return <div className="card card-pad"><p className="muted">Contentkansen konden niet worden geladen: {error}</p></div>
   if (!ideas) return <div className="exp-list">{[0, 1].map(i => <div key={i} className="card card-pad"><Skeleton height={20} width="35%" /><div style={{ height: 12 }} /><Skeleton height={56} /></div>)}</div>
-  if (published.length === 0) return (
+  if (all.length === 0) return (
     <div className="card">
       <EmptyState
         icon={<Newspaper />}
@@ -106,17 +114,32 @@ function ContentExperiments() {
     </div>
   )
   return (
+    <>
+    <div className="exp-kinds chips" role="tablist" aria-label="Soort content">
+      <button role="tab" aria-selected={typeTab === "alle"} className={`chip${typeTab === "alle" ? " is-active" : ""}`} onClick={() => router.replace("/experimenten?tab=content")}>Alles<span className="chip-count">{all.length}</span></button>
+      {(["artikel", "pagina", "overig"] as ContentType[]).map(t => (
+        <button key={t} role="tab" aria-selected={typeTab === t} className={`chip${typeTab === t ? " is-active" : ""}`} onClick={() => router.replace(`/experimenten?tab=content&type=${t}`)}>
+          {CONTENT_TYPES[t].plural}<span className="chip-count">{count(t)}</span>
+        </button>
+      ))}
+    </div>
+    <p className="muted small exp-kind-text">{typeTab === "alle" ? "Artikelen worden gemeten tegen het doel en de succesgrens; aangepaste pagina's vóór en na de aanpassing." : typeTab === "overig" ? (otherKinds.length ? `Overig: ${otherKinds.map(([k, n]) => `${k} (${n})`).join(", ")}.` : "Nog niets onder Overig. Kies bij publicatie Overig en omschrijf wat het is.") : `${CONTENT_TYPES[typeTab].hint}. ${typeTab === "artikel" ? "Gemeten tegen het doel en de succesgrens." : "Dezelfde pagina vóór en na de aanpassing vergeleken."}`}</p>
     <div className="exp-list">
+      {published.length === 0 && <div className="card card-pad"><p className="muted">Geen {CONTENT_TYPES[typeTab as ContentType]?.plural.toLowerCase() || "content"} gepubliceerd.</p></div>}
       {published.map(idea => (
         <div className="card card-pad" key={idea.id}>
           <div className="meta-line" style={{ marginBottom: 6, justifyContent: "space-between" }}>
-            <Link href={`/content/${idea.id}?van=experimenten`} className="exp-title" style={{ textDecoration: "none" }}>{idea.title}</Link>
-            <span className="meta-line"><CalendarClock aria-hidden />{idea.advice === "bijwerken" ? "Pagina bijgewerkt op" : "Gepubliceerd op"} {dateLong(idea.published_at!)}</span>
+            <span className="meta-line" style={{ gap: 8, flexWrap: "wrap" }}>
+              <Badge tone={contentTypeOf(idea) === "artikel" ? "info" : contentTypeOf(idea) === "pagina" ? "success" : "neutral"}>{contentTypeLabel(idea)}</Badge>
+              <Link href={`/content/${idea.id}?van=experimenten`} className="exp-title" style={{ textDecoration: "none" }}>{idea.title}</Link>
+            </span>
+            <span className="meta-line"><CalendarClock aria-hidden />{idea.advice === "bijwerken" ? "Aangepast op" : "Gepubliceerd op"} {dateLong(idea.published_at!)}</span>
           </div>
           <ArticleResults idea={idea} all={ideas} />
         </div>
       ))}
     </div>
+    </>
   )
 }
 

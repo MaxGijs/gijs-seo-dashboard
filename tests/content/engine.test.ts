@@ -280,3 +280,17 @@ test("groeiende artikelen: dezelfde vervolgvraag maar één keer per scan", () =
   const qs = growthDrafts(arts, ctx).drafts.map(d => d.question)
   assert.equal(new Set(qs).size, qs.length, qs.join(" | "))
 })
+
+// ── Soort content ───────────────────────────────────────────────────────────
+
+import { contentTypeLabel, contentTypeOf, typesForMeasure } from "../../lib/content/contentType"
+
+test("soort content: vastgelegd, anders afgeleid uit het advies; overig met omschrijving", () => {
+  assert.equal(contentTypeOf({ advice: "bijwerken" }), "pagina")
+  assert.equal(contentTypeOf({ advice: "nieuw" }), "artikel")
+  assert.equal(contentTypeOf({ advice: "nieuw", content_type: "overig" }), "overig")
+  assert.equal(contentTypeLabel({ content_type: "overig", content_type_note: "FAQ-blok" }), "Overig: FAQ-blok")
+  assert.equal(contentTypeLabel({ content_type: "pagina" }), "Aangepaste pagina")
+  assert.deepEqual(typesForMeasure(true), ["pagina", "overig"])
+  assert.deepEqual(typesForMeasure(false), ["artikel", "overig"])
+})

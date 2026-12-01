@@ -1,3 +1,5 @@
+import { typesForMeasure, type ContentType } from "@/lib/content/contentType"
+import { isPageUpdate } from "@/lib/content/update"
 import { latestAttachmentText } from "@/lib/server/readdoc"
 import { analyzeText } from "@/lib/content/textcheck"
 import { NextResponse } from "next/server"
@@ -160,16 +162,40 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const date = String(body.date || now.slice(0, 10))
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date) > new Date()) return bad("Ongeldige publicatiedatum")
       patch = { status: "gepubliceerd", published_url: url, published_at: date }
-      // Uitgevoerd als aanvulling op een bestaande pagina in plaats van een nieuw artikel: dan meten we die
-      // pagina vóór en na (zoals bij "bestaande pagina bijwerken"), zonder doel en succesgrens van een artikel.
-      if (body.as_update === true && cur.advice !== "bijwerken") {
-        const page = url.replace(/^https:\/\/(www\.)?groeninjestraat\.nl/i, "").replace(/[?#].*$/, "").replace(/(.)\/$/, "$1") || "/"
-        patch.advice = "bijwerken"
-        patch.target_page = page
-        patch.execution = { kind: "aanvulling", page, note: body.note ? String(body.note).trim().slice(0, 600) || null : null, by: who, at: now, advice_before: cur.advice || "nieuw" }
+      // Soort content: artikel, aangepaste pagina of overig (met omschrijving). Een aangepaste pagina, en overig
+      // op een bestaande pagina, wordt vóór en na gemeten; een artikel en overig op een nieuwe URL tegen een doel.
+      const type: ContentType = ["artikel", "pagina", "overig"].includes(body.type) ? body.type : body.as_update === true ? "pagina" : cur.advice === "bijwerken" ? "pagina" : "artikel"
+      const typeNote = type === "overig" ? String(body.type_note || "").trim().slice(0, 120) : ""
+      if (type === "overig" && !typeNote) return bad("Omschrijf bij Overig wat het is (bijvoorbeeld een FAQ-blok of landingspagina).")
+      patch.content_type = type
+      patch.content_type_note = typeNote || null
+      const asPage = type === "pagina" || (type === "overig" && body.on_existing === true)
+      const page = url.replace(/^https:\/\/(www\.)?groeninjestraat\.nl/i, "").replace(/[?#].*$/, "").replace(/(.)\/$/, "$1") || "/"
+      const note = body.note ? String(body.note).trim().slice(0, 600) || null : null
+      if (asPage) {
+        if (cur.advice !== "bijwerken") {
+          patch.advice = "bijwerken"
+          patch.target_page = page
+          patch.execution = { kind: "aanvulling", page, note, by: who, at: now, advice_before: cur.advice || "nieuw" }
+        } else if (note) patch.execution = { kind: "aanvulling", page, note, by: who, at: now, advice_before: "bijwerken" }
         break
       }
+      // Geadviseerd was bijwerken, maar het is toch iets nieuws op een eigen URL geworden
+      if (cur.advice === "bijwerken") {
+        patch.advice = "nieuw"
+        patch.execution = { kind: "nieuw", page, note, by: who, at: now, advice_before: "bijwerken" }
+      }
       if (body.plan) { const plan = cleanPlan(body.plan, who, false); if (typeof plan === "string") return bad(plan); patch.success_plan = plan }
+      break
+    }
+    case "type": {
+      // Soort achteraf aanpassen (alleen binnen dezelfde meetmethode, anders klopt de meting niet meer)
+      if (cur.status !== "gepubliceerd") return bad("De soort content leg je vast bij publicatie.")
+      const type = String(body.type || "") as ContentType
+      if (!typesForMeasure(isPageUpdate(cur)).includes(type)) return bad(isPageUpdate(cur) ? "Deze kans wordt gemeten als aangepaste pagina; kies Aangepaste pagina of Overig." : "Deze kans wordt gemeten als nieuwe content; kies Artikel of Overig.")
+      const typeNote = type === "overig" ? String(body.type_note || "").trim().slice(0, 120) : ""
+      if (type === "overig" && !typeNote) return bad("Omschrijf bij Overig wat het is.")
+      patch = { content_type: type, content_type_note: typeNote || null }
       break
     }
     case "plan": {

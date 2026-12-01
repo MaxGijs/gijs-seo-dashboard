@@ -4,6 +4,7 @@ import PageBehavior from "@/components/panel/PageBehavior"
 import Attachments from "@/components/Attachments"
 import ContentMergeSection from "./ContentMergeSection"
 import { CustomerInsight, KeywordRelevance } from "./CustomerInsight"
+import { CONTENT_TYPES, contentTypeLabel, contentTypeOf, OTHER_SUGGESTIONS, typesForMeasure, type ContentType } from "@/lib/content/contentType"
 import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, suggestGoal, suggestThreshold, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
@@ -68,9 +69,12 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
   // Bij bijwerken staat de pagina al vast: vul de bestaande URL alvast in
   const [pubUrl, setPubUrl] = useState(idea.published_url || (isPageUpdate(idea) && idea.target_page ? `https://www.groeninjestraat.nl${idea.target_page}` : ""))
   const [pubDate, setPubDate] = useState(idea.published_at || new Date().toISOString().slice(0, 10))
-  // Toch geen nieuw artikel: een bestaande pagina aangevuld of aangepast
-  const [asUpdate, setAsUpdate] = useState(false)
+  // Soort content bij publicatie: artikel, aangepaste pagina of overig (met omschrijving)
+  const [pubType, setPubType] = useState<ContentType>(() => contentTypeOf(idea))
+  const [typeNote, setTypeNote] = useState(idea.content_type_note || "")
+  const [onExisting, setOnExisting] = useState(isPageUpdate(idea))
   const [updateNote, setUpdateNote] = useState("")
+  const [typeEdit, setTypeEdit] = useState(false)
   // Primair doel en succesgrens (vastgelegd bij publicatie)
   const [plan, setPlan] = useState<PlanDraft>(() => draftPlan(idea, all))
 
@@ -530,39 +534,69 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
             <section className="psec" aria-labelledby="cp-pub">
               <h3 className="psec-title" id="cp-pub"><Send aria-hidden />Publicatie</h3>
               {step === 5 ? (() => {
-                const upd = isPageUpdate(idea) || asUpdate
+                const upd = pubType === "pagina" || (pubType === "overig" && onExisting)
                 const suggest = [...new Set([idea.target_page, ...(idea.related_pages || []), ...[...(inventory || [])].sort((x, y) => Number(["provincie", "gemeente", "plaats"].includes(x.page_type)) - Number(["provincie", "gemeente", "plaats"].includes(y.page_type))).map(p => p.path)].filter(Boolean) as string[])]
+                const pickType = (t: ContentType) => {
+                  setPubType(t)
+                  const page = t === "pagina" || (t === "overig" && onExisting)
+                  if (page && !pubUrl && idea.target_page && !/^\/kennis\//.test(idea.target_page)) setPubUrl(`https://www.groeninjestraat.nl${idea.target_page}`)
+                }
+                const valid = !!pubUrl && (pubType !== "overig" || !!typeNote.trim()) && (upd || planValid(plan))
                 return (
                 <div className="inline-form">
-                  {!isPageUpdate(idea) && (
-                    <label className="plan-check" style={{ marginBottom: 10 }}>
-                      <input type="checkbox" checked={asUpdate} onChange={e => { setAsUpdate(e.target.checked); setPubUrl(e.target.checked ? (idea.target_page && !/^\/kennis\//.test(idea.target_page) ? `https://www.groeninjestraat.nl${idea.target_page}` : "") : "") }} />
-                      <span><b>Geen nieuw artikel:</b> ik heb een bestaande pagina aangevuld of aangepast</span>
-                    </label>
+                  <p className="field-label" id="cp-type-l">Wat heb je gemaakt?</p>
+                  <div className="seg" role="radiogroup" aria-labelledby="cp-type-l" style={{ marginBottom: 6 }}>
+                    {(["artikel", "pagina", "overig"] as ContentType[]).map(t => <button key={t} type="button" role="radio" aria-checked={pubType === t} className={pubType === t ? "is-active" : ""} onClick={() => pickType(t)}>{CONTENT_TYPES[t].label}</button>)}
+                  </div>
+                  <p className="field-hint" style={{ marginTop: 0 }}>{CONTENT_TYPES[pubType].hint}.{contentTypeOf(idea) !== pubType && pubType !== "overig" ? ` Het advies was ${isPageUpdate(idea) ? "een bestaande pagina bijwerken" : "een nieuw artikel"}; dat blijft zichtbaar.` : ""}</p>
+                  {pubType === "overig" && (
+                    <div className="modal-row" style={{ marginTop: 8 }}>
+                      <div><label className="field-label" htmlFor="cp-tnote">Wat is het?</label><input id="cp-tnote" className="input" style={{ width: "100%" }} value={typeNote} maxLength={120} list="cp-other" onChange={e => setTypeNote(e.target.value)} placeholder="Bijv. FAQ-blok, landingspagina, rekenhulp" />
+                        <datalist id="cp-other">{OTHER_SUGGESTIONS.map(o => <option key={o} value={o} />)}</datalist></div>
+                      <div><p className="field-label">Waar staat het?</p>
+                        <div className="seg" role="radiogroup" aria-label="Waar staat het?">
+                          <button type="button" role="radio" aria-checked={!onExisting} className={!onExisting ? "is-active" : ""} onClick={() => setOnExisting(false)}>Nieuwe URL</button>
+                          <button type="button" role="radio" aria-checked={onExisting} className={onExisting ? "is-active" : ""} onClick={() => setOnExisting(true)}>Bestaande pagina</button>
+                        </div></div>
+                    </div>
                   )}
-                  <p style={{ fontSize: "var(--fs-sm)" }}>{upd
-                    ? "Het dashboard past de site nooit zelf aan. Leg vast welke pagina je hebt aangevuld en op welke dag de nieuwe versie live ging; daarna wordt dezelfde pagina vóór en na vergeleken (na 7, 14 en 28 dagen)."
-                    : "Het dashboard publiceert nooit zelf. Plaats het artikel op de site en leg hier vast waar en wanneer; daarna start de meting na 7, 14 en 28 dagen (56 bij het doel SEO-groei of zichtbaarheid)."}</p>
+                  <p style={{ fontSize: "var(--fs-sm)", marginTop: 10 }}>{upd
+                    ? "Het dashboard past de site nooit zelf aan. Leg vast welke pagina je hebt aangepast en op welke dag de nieuwe versie live ging; daarna wordt dezelfde pagina vóór en na vergeleken (na 7, 14 en 28 dagen)."
+                    : "Het dashboard publiceert nooit zelf. Plaats het op de site en leg hier vast waar en wanneer; daarna start de meting na 7, 14 en 28 dagen (56 bij het doel SEO-groei of zichtbaarheid)."}</p>
                   <div className="modal-row">
-                    <div><label className="field-label" htmlFor="cp-url">{asUpdate ? "Bestaande pagina die je hebt aangepast" : "URL op groeninjestraat.nl"}</label><input id="cp-url" className="input" style={{ width: "100%" }} value={pubUrl} onChange={e => setPubUrl(e.target.value)} onBlur={e => { const v = e.target.value.trim(); if (v.startsWith("/")) setPubUrl(`https://www.groeninjestraat.nl${v}`) }} list={asUpdate ? "cp-pages" : undefined} placeholder={asUpdate ? "Begin te typen, bijv. /maatregelen/thuisbatterij" : "https://www.groeninjestraat.nl/kennis/…"} />
-                      {asUpdate && <datalist id="cp-pages">{suggest.slice(0, 200).map(p => <option key={p} value={`https://www.groeninjestraat.nl${p}`} />)}</datalist>}
+                    <div><label className="field-label" htmlFor="cp-url">{upd ? "Bestaande pagina die je hebt aangepast" : "URL op groeninjestraat.nl"}</label><input id="cp-url" className="input" style={{ width: "100%" }} value={pubUrl} onChange={e => setPubUrl(e.target.value)} onBlur={e => { const v = e.target.value.trim(); if (v.startsWith("/")) setPubUrl(`https://www.groeninjestraat.nl${v}`) }} list={upd ? "cp-pages" : undefined} placeholder={upd ? "Begin te typen, bijv. /maatregelen/thuisbatterij" : "https://www.groeninjestraat.nl/kennis/…"} />
+                      {upd && <datalist id="cp-pages">{suggest.slice(0, 200).map(p => <option key={p} value={`https://www.groeninjestraat.nl${p}`} />)}</datalist>}
                     </div>
                     <div><label className="field-label" htmlFor="cp-date">{upd ? "Datum dat de nieuwe versie live ging" : "Publicatiedatum"}</label><input id="cp-date" type="date" className="input" style={{ width: "100%" }} value={pubDate} max={new Date().toISOString().slice(0, 10)} onChange={e => setPubDate(e.target.value)} /></div>
                   </div>
-                  {asUpdate && (
+                  {upd && (
                     <div style={{ marginTop: 10 }}>
                       <label className="field-label" htmlFor="cp-unote">Wat heb je aangepast? <span className="subtle">(optioneel)</span></label>
                       <textarea id="cp-unote" className="input" rows={2} style={{ width: "100%" }} value={updateNote} maxLength={600} onChange={e => setUpdateNote(e.target.value)} placeholder="Bijv. alinea over vocht in de kruipruimte toegevoegd, FAQ-vraag over subsidie aangepast" />
-                      <p className="field-hint">De kans wordt dan gemeten als bijgewerkte pagina (vóór/na) in plaats van als nieuw artikel. Het oorspronkelijke advies blijft zichtbaar.</p>
                     </div>
                   )}
                   {!upd && <PlanFields idea={idea} all={all} plan={plan} setPlan={setPlan} />}
-                  <div className="inline-form-actions"><button className="btn btn-primary btn-sm" disabled={busy || !pubUrl || (!upd && !planValid(plan))} onClick={() => act(asUpdate ? { action: "publish", url: pubUrl, date: pubDate, as_update: true, note: updateNote } : { action: "publish", url: pubUrl, date: pubDate, ...(upd ? {} : { plan: planBody(idea, all, plan) }) }, upd ? "Vastgelegd als bijgewerkt; voor/na-meting gestart" : "Vastgelegd als gepubliceerd; meting gestart")}>{upd ? "Vastleggen als bijgewerkt" : "Vastleggen als gepubliceerd"}</button></div>
+                  <div className="inline-form-actions"><button className="btn btn-primary btn-sm" disabled={busy || !valid} onClick={() => act({ action: "publish", url: pubUrl, date: pubDate, type: pubType, type_note: typeNote, on_existing: onExisting, note: updateNote, ...(upd ? {} : { plan: planBody(idea, all, plan) }) }, upd ? "Vastgelegd als aangepaste pagina; voor/na-meting gestart" : "Vastgelegd als gepubliceerd; meting gestart")}>{upd ? "Vastleggen als aangepast" : "Vastleggen als gepubliceerd"}</button></div>
                 </div>
                 )
               })() : (
                 <>
-                  {idea.execution?.kind === "aanvulling" && <p className="field-hint" style={{ marginBottom: 6 }}>Uitgevoerd als aanvulling op een bestaande pagina in plaats van {idea.execution.advice_before === "nieuw" ? "een nieuw artikel" : `het advies "${idea.execution.advice_before}"`}{idea.execution.note ? `: ${idea.execution.note}` : "."}</p>}
+                  <div className="meta-line" style={{ marginBottom: 6, gap: 8, flexWrap: "wrap" }}>
+                    <Badge tone={contentTypeOf(idea) === "artikel" ? "info" : contentTypeOf(idea) === "pagina" ? "success" : "neutral"}>{contentTypeLabel(idea)}</Badge>
+                    {!typeEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPubType(contentTypeOf(idea)); setTypeNote(idea.content_type_note || ""); setTypeEdit(true) }}><Pencil aria-hidden />Soort wijzigen</button>}
+                  </div>
+                  {typeEdit && (
+                    <div className="inline-form" style={{ marginBottom: 10 }}>
+                      <div className="seg" role="radiogroup" aria-label="Soort content">
+                        {typesForMeasure(isPageUpdate(idea)).map(t => <button key={t} type="button" role="radio" aria-checked={pubType === t} className={pubType === t ? "is-active" : ""} onClick={() => setPubType(t)}>{CONTENT_TYPES[t].label}</button>)}
+                      </div>
+                      {pubType === "overig" && <input className="input" aria-label="Wat is het?" style={{ width: "100%", marginTop: 8 }} value={typeNote} maxLength={120} list="cp-other2" onChange={e => setTypeNote(e.target.value)} placeholder="Wat is het? Bijv. FAQ-blok, landingspagina" />}
+                      <datalist id="cp-other2">{OTHER_SUGGESTIONS.map(o => <option key={o} value={o} />)}</datalist>
+                      <p className="field-hint">{isPageUpdate(idea) ? "Deze kans wordt vóór en na gemeten als aangepaste pagina; daarom kun je hier alleen kiezen tussen Aangepaste pagina en Overig." : "Deze kans wordt gemeten als nieuwe content; daarom kun je hier alleen kiezen tussen Artikel en Overig."}</p>
+                      <div className="inline-form-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={() => setTypeEdit(false)}>Annuleren</button><button type="button" className="btn btn-primary btn-sm" disabled={busy || (pubType === "overig" && !typeNote.trim())} onClick={async () => { if (await act({ action: "type", type: pubType, type_note: typeNote }, "Soort content opgeslagen")) setTypeEdit(false) }}>Opslaan</button></div>
+                    </div>
+                  )}
+                  {idea.execution && <p className="field-hint" style={{ marginBottom: 6 }}>{idea.execution.kind === "aanvulling" ? `Uitgevoerd als aanpassing van een bestaande pagina${idea.execution.advice_before !== "bijwerken" ? ` in plaats van ${idea.execution.advice_before === "nieuw" ? "een nieuw artikel" : `het advies "${idea.execution.advice_before}"`}` : ""}` : "Uitgevoerd als nieuwe content in plaats van het advies om een bestaande pagina bij te werken"}{idea.execution.note ? `: ${idea.execution.note}` : "."}</p>}
                   <p style={{ fontSize: "var(--fs-sm)" }}>{isPageUpdate(idea) ? "Bijgewerkt" : "Gepubliceerd"} op {dateNl(idea.published_at)}: <a href={idea.published_url!} target="_blank" rel="noopener noreferrer">{idea.published_url!.replace(/^https?:\/\/(www\.)?groeninjestraat\.nl/, "")}</a></p>
                   <ArticleResults idea={idea} all={all} onPlan={isPageUpdate(idea) ? undefined : (p: PlanDraft) => act({ action: "plan", plan: planBody(idea, all, p) }, p.threshold === null ? "Doel vastgelegd (zonder succesgrens)" : "Doel en succesgrens vastgelegd")} busy={busy} />
                   <p className="field-hint">{isPageUpdate(idea) ? "Meetmomenten: 7 dagen (signalering), 14 dagen (eerste beoordeling) en 28 dagen (eindoordeel), telkens dezelfde pagina vóór en na de aanpassing. Bij te weinig data volgt nog een meting na 56 dagen." : "Meetmomenten na publicatie: 7 dagen (signalering: staat het in Google, eerste bezoekers), 14 dagen (eerste beoordeling met advies) en 28 dagen (eindoordeel voor bereik en aanvragen). Bij het doel SEO-groei of zichtbaarheid, of bij te weinig data na 28 dagen, volgt nog een meting na 56 dagen: een nieuw artikel heeft 6 à 8 weken nodig om zijn plek in Google te vinden."}</p>
