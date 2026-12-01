@@ -291,6 +291,8 @@ export function scanChance(kind: Kind, concepts: string[]): { points: number; te
 
 // Zelfde hoofdvraag? Gedeelde algemene termen (zonnepanelen, warmtepomp) zijn niet genoeg.
 export function sameMainQuestion(a: { title: string; subject?: string | null }, b: { title: string; subject?: string | null }): { same: boolean; related: boolean; why: string; differentGoal?: boolean } {
+  const plainQ = (t: string) => norm(t).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim()
+  if (plainQ(a.title) && plainQ(a.title) === plainQ(b.title)) return { same: true, related: true, why: "Zelfde vraag." }
   const ca = focusOf(a.title, a.subject).concepts, cb = focusOf(b.title, b.subject).concepts
   const ka = classify(a.title).kind, kb = classify(b.title).kind
   // Een ander doel bij dezelfde maatregel is een andere hoofdvraag: thuisbatterij voor rendement ≠ voor noodstroom

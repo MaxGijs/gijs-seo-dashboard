@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status })
   const get = async (ids: string[]) => { const { data, error } = await sb.from("content_ideas").select("*").in("id", ids); if (error) throw new Error(error.message); return (data || []) as ContentIdea[] }
   const children = async (mainId: string) => { const { data } = await sb.from("content_ideas").select("*").eq("merged_into", mainId).eq("status", "samengevoegd"); return (data || []) as ContentIdea[] }
-  const fields = (f: MergeFields) => ({ title: f.title, keywords: f.keywords, sources: f.sources, regions: f.regions, related_pages: f.related_pages, why_now: f.why_now, summary: f.summary, score: f.score, priority: f.priority })
+  const fields = (f: MergeFields) => ({ title: f.title, keywords: f.keywords, sources: f.sources, regions: f.regions, related_pages: f.related_pages, why_now: f.why_now, summary: f.summary, score: f.score, priority: f.priority, ...(f.score_parts ? { score_parts: f.score_parts } : {}) })
 
   try {
     if (body.action === "merge") {
@@ -31,7 +31,8 @@ export async function POST(req: Request) {
       const blocked = [main, ...others].filter(i => !canMerge(i) || i.merged_into)
       if (blocked.length) return bad(`Alleen kansen waar nog niet aan geschreven is kunnen samen: ${blocked.map(b => `"${b.title}"`).join(", ")}.`)
       // Al eerder samengevoegd: verder bouwen op het origineel, met alle onderdelen
-      const base: MergeFields = main.merge_backup?.fields || backupOf(main as any)
+      // Oudere back-ups hebben geen score_parts: die van de hoofdkans zijn dan nog de oorspronkelijke
+      const base: MergeFields = main.merge_backup?.fields ? { score_parts: main.score_parts, ...main.merge_backup.fields } : backupOf(main as any)
       const existing = await children(main.id)
       const merged = combine(base, main.target_page, [...existing, ...others] as any, body.title ?? main.title)
       const { data: upd, error: e1 } = await sb.from("content_ideas").update({ ...fields(merged), merge_backup: { fields: base, at: main.merge_backup?.at || now, by: main.merge_backup?.by || who }, updated_at: now }).eq("id", main.id).select("*").single()
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
       let idea: ContentIdea | null = null
       if (main) {
         // Hoofdkans opnieuw opbouwen uit het origineel en de onderdelen die overblijven
-        const base: MergeFields | undefined = main.merge_backup?.fields
+        const base: MergeFields | undefined = main.merge_backup?.fields ? { score_parts: main.score_parts, ...main.merge_backup.fields } : undefined
         const rest = (await children(main.id)).filter(c => c.id !== child.id)
         if (base) {
           const next = rest.length ? combine(base, main.target_page, rest as any, main.title) : base

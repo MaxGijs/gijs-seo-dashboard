@@ -140,7 +140,10 @@ export function growthDrafts(articles: GrowingArticle[], ctx: Ctx, now = new Dat
         const direct = ctx.queries.filter(k => keywordRelevance(k.query, f, isPlace).relevance === "direct" && !own.some(o => o.query === k.query))
         return { q, direct, imp: direct.reduce((s, k) => s + k.impressions, 0), block: blockedBy(q, ctx.existing as IdeaRef[], now.getTime()) }
       })
-    const open = candidates.filter(c => !c.block)
+    // Niet twee keer dezelfde vervolgvraag uit één scan (meerdere groeiende artikelen over hetzelfde onderwerp)
+    const taken = (q: string) => drafts.some(d => d.question && sameMainQuestion({ title: q }, { title: d.question }).same)
+    candidates.filter(c => !c.block && taken(c.q)).forEach(c => skipped.push(`${c.q} (al voorgesteld bij een ander groeiend artikel)`))
+    const open = candidates.filter(c => !c.block && !taken(c.q))
     candidates.filter(c => c.block).forEach(c => skipped.push(`${c.q} (${c.block!.why})`))
     if (!open.length) continue
     open.sort((x, y) => y.imp - x.imp)

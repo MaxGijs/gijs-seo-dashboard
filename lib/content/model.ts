@@ -375,7 +375,7 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
   parts.push({ label: "Aansluiting op Gijs", points: fit.points, max: 20, why: fit.text, basis: "afgeleid" })
 
   // 3. Zoekvraag (gemeten, 14): alleen direct relevante zoekwoorden
-  const dem = Math.min(14, Math.round(4.5 * Math.log10(1 + i.demand)))
+  const dem = demandPoints(i.demand)
   parts.push({ label: "Zoekvraag (gemeten)", points: dem, max: 14, basis: "gemeten", value: i.demand,
     why: i.demand ? `${i.demand.toLocaleString("nl-NL")} vertoningen in 28 dagen op ${i.keywordCount} direct relevante ${i.keywordCount === 1 ? "zoekwoord" : "zoekwoorden"}.${i.indirectDemand ? ` ${i.indirectDemand.toLocaleString("nl-NL")} vertoningen op verwante zoekwoorden tellen niet mee (alleen context).` : ""}`
       : `Geen direct relevante zoekwoorden in Search Console.${i.indirectDemand ? ` Verwante zoekwoorden (${i.indirectDemand.toLocaleString("nl-NL")} vertoningen) tellen niet mee.` : ""} Geen meting betekent niet dat het onderwerp slecht is.` })
@@ -572,3 +572,5 @@ export function consistencyIssues(i: Pick<ContentIdea, "score" | "score_parts" |
 }
 
 export const TITLE_MAX = 80
+// Punten voor gemeten zoekvraag (model v3): logaritmisch, max 14
+export const demandPoints = (demand: number) => Math.min(14, Math.round(4.5 * Math.log10(1 + Math.max(0, demand))))

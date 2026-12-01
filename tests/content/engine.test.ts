@@ -255,3 +255,28 @@ test("'nieuws zonder klantvraag' alleen als er echt geen vraag of keuze is", () 
   assert.notEqual(classify("Is een warmtepomp nodig in een nieuwbouwhuis?").kind, "nieuws")
   assert.notEqual(classify("Werkt een thuisbatterij zonder zonnepanelen?").kind, "nieuws")
 })
+
+// ── Samenvoegen en groeiende artikelen: geen tegenstrijdige onderbouwing ─────
+
+import { combine, rescoreDemand } from "../../lib/content/merge"
+import { consistencyIssues } from "../../lib/content/model"
+
+test("samenvoegen: score en zoekvraag passen bij de samengevoegde zoekwoorden", () => {
+  const a = build(draft("Hybride of volledig elektrische warmtepomp?"), ctxWith({ queries: [kw("hybride of volledig elektrische warmtepomp", 60), kw("hybride warmtepomp of all electric", 30), kw("besparing hybride warmtepomp", 100)] }))
+  const other = { id: "o", title: "Hybride warmtepomp kiezen", keywords: [{ query: "hybride of all electric warmtepomp", impressions: 25, clicks: 0, position: 12, relevance: "direct" }], score: 95, priority: "hoog", sources: [], regions: [], related_pages: [], why_now: "", summary: "", target_page: null } as any
+  const m = combine({ ...a, score_parts: a.score_parts }, null, [other])
+  assert.ok(m.score <= a.score + 14, "neemt niet de hogere score van de andere kans over")
+  assert.notEqual(m.score, 95)
+  assert.deepEqual(consistencyIssues({ ...a, ...m, original: a.original } as any), [])
+})
+
+test("samenvoegen zonder scoreonderdelen (oude back-up) wist de onderdelen niet", () => {
+  assert.equal(rescoreDemand({ score: 70 } as any, []).parts, undefined)
+})
+
+test("groeiende artikelen: dezelfde vervolgvraag maar één keer per scan", () => {
+  const ctx = ctxWith({ queries: [kw("hybride of volledig elektrische warmtepomp", 40)] })
+  const arts = ["/kennis/a", "/kennis/b", "/kennis/c"].map((path, i) => ({ id: `w${i}`, title: ["Cv-ketel vervangen: gas of warmtepomp?", "Warmtepomp in een rijtjeshuis", "Slimme warmtepomp en subsidie"][i], path, imp7: 120, prev7: 40, days: 14, queries: [] }))
+  const qs = growthDrafts(arts, ctx).drafts.map(d => d.question)
+  assert.equal(new Set(qs).size, qs.length, qs.join(" | "))
+})
