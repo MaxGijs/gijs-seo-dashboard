@@ -37,12 +37,13 @@ type IdeaRef = Pick<ContentIdea, "id" | "title" | "status"> & Partial<Pick<Conte
 // Bestaat er al een open of afgewezen kans met dezelfde hoofdvraag? Dan geen nieuwe (afwijzing blijft staan).
 export function blockedBy(question: string, existing: IdeaRef[], now = Date.now()): { id: string; title: string; why: string } | null {
   for (const e of existing) {
-    if (["verlopen", "samengevoegd"].includes(e.status)) continue
+    if (e.status === "verlopen") continue
     if (e.status === "afgewezen" && e.created_at && now - new Date(e.created_at).getTime() > 120 * 864e5) continue
     // Afgewezen omdat het nieuws verkeerd gekoppeld was: zegt niets over de vraag zelf
     if (e.status === "afgewezen" && /verkeerd gekoppeld|voetbal|niks met|niets met/i.test(`${e.decision_note || ""} ${(e.feedback || []).map(f => f.note || "").join(" ")}`)) continue
-    const s = sameMainQuestion({ title: question }, { title: e.title })
-    if (s.same) return { id: e.id, title: e.title, why: e.status === "afgewezen" ? `eerder afgewezen: "${e.title}"` : e.status === "gepubliceerd" ? `al gepubliceerd: "${e.title}"` : `staat al als kans: "${e.title}"` }
+    // Ook op de klantvraag van die kans: hetzelfde voorstel met een andere titel komt niet terug
+    const s = [e.title, (e as any).insight?.question].filter(Boolean).some(t => sameMainQuestion({ title: question }, { title: t as string }).same)
+    if (s) return { id: e.id, title: e.title, why: e.status === "afgewezen" ? `eerder afgewezen: "${e.title}"` : e.status === "gepubliceerd" ? `al gepubliceerd: "${e.title}"` : e.status === "later" ? `uitgesteld: "${e.title}"` : e.status === "samengevoegd" ? `samengevoegd in een andere kans: "${e.title}"` : `staat al als kans: "${e.title}"` }
   }
   return null
 }
@@ -75,7 +76,16 @@ export function questionDrafts(ctx: Ctx, opts: { max?: number; now?: Date } = {}
   }
   const drafts: (Draft & { _imp: number })[] = []
   const skipped: string[] = []
-  for (const [key, g] of merged) {
+  for (const [key, g0] of merged) {
+    // Elk zoekwoord in de groep apart toetsen aan de vraag: alleen dezelfde informatiebehoefte telt mee
+    const sorted0 = [...g0.qs].sort((a, b) => b.impressions - a.impressions)
+    const asked0 = sorted0.slice(0, 3).find(q => QUESTION_WORD.test(q.query)) || sorted0[0]
+    const q0 = clusterQuestion(asked0.query, g0.kind, g0.concepts)
+    const f0 = focusOf(q0)
+    const rated = g0.qs.map(q => ({ q, r: keywordRelevance(q.query, f0, isPlace) }))
+    const g = { ...g0, qs: rated.filter(x => x.r.relevance === "direct").map(x => x.q) }
+    const looseInGroup = rated.filter(x => x.r.relevance !== "direct")
+    if (!g.qs.length) continue
     const imp = g.qs.reduce((s, q) => s + q.impressions, 0)
     const before = g.qs.reduce((s, q) => s + (prev.get(q.query) || 0), 0)
     const clicks = g.qs.reduce((s, q) => s + q.clicks, 0)
@@ -93,9 +103,10 @@ export function questionDrafts(ctx: Ctx, opts: { max?: number; now?: Date } = {}
     const service = measure?.service || SCAN_SERVICE
     const focus = focusOf(question)
     const keywords: KeywordRef[] = qs.slice(0, 25).map(q => ({ ...q, relevance: "direct", why: `Zelfde klantvraag (${CATEGORY_META[g.kind].short.toLowerCase()}: ${g.concepts.map(conceptLabel).join(", ")}).` }))
-    // Verwante zoekwoorden als context (tellen niet mee)
-    const extra = ctx.queries.filter(q => !qs.some(x => x.query === q.query) && !BRAND.test(q.query)).map(q => ({ q, r: keywordRelevance(q.query, focus, isPlace) }))
+    // Verwante zoekwoorden als context (tellen niet mee); uit de eigen groep ook de niet-relevante met reden
+    const extra = ctx.queries.filter(q => !g0.qs.some(x => x.query === q.query) && !BRAND.test(q.query)).map(q => ({ q, r: keywordRelevance(q.query, focus, isPlace) }))
       .filter(x => x.r.relevance === "indirect").sort((a, b) => b.q.impressions - a.q.impressions).slice(0, 8).map(x => ({ ...x.q, relevance: "indirect" as const, why: x.r.why }))
+    const loose = looseInGroup.sort((a, b) => b.q.impressions - a.q.impressions).slice(0, 8).map(x => ({ ...x.q, relevance: x.r.relevance, why: x.r.why }))
     drafts.push({
       _imp: imp,
       fingerprint: `klantvraag:${key}:${month}`,
@@ -105,7 +116,7 @@ export function questionDrafts(ctx: Ctx, opts: { max?: number; now?: Date } = {}
       whyNow: `Woningeigenaren stellen deze vraag al en Gijs is zichtbaar (gemiddeld positie ${avgPos.toFixed(1).replace(".", ",")}), maar krijgt ${clicks} ${clicks === 1 ? "klik" : "klikken"}.${before ? ` De 28 dagen daarvoor: ${nl(before)} vertoningen.` : ""} Een goed antwoord kan hier bezoekers opleveren.`,
       service, impact: g.kind === "E" ? "regelgeving" : g.kind === "C" ? "kosten" : "advies", regions: [],
       sources: [{ title: `Search Console: ${qs.length} zoekvragen (${CATEGORY_META[g.kind].short.toLowerCase()})`, publisher: "Google Search Console", date: now.toISOString(), reliability: "eigen-data" }],
-      ageDays: null, reliability: "eigen-data", keywords: [...keywords, ...extra], fixedKeywords: true,
+      ageDays: null, reliability: "eigen-data", keywords: [...keywords, ...extra, ...loose], fixedKeywords: true,
       titleOverride: [{ angle: "neutraal", title: question.length <= 80 ? question : `${question.slice(0, 77)}…` }],
       format: g.kind === "D" ? "Vergelijking" : g.kind === "F" ? "Stappenplan" : "Kennisartikel",
     })

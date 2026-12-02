@@ -58,7 +58,8 @@ test("zoekwoorden: andere intentie, plaatsnaam, zonnepark", () => {
   const wp = focusOf("Subsidie voor een warmtepomp: dit kun je krijgen")
   assert.equal(keywordRelevance("hybride warmtepomp subsidie", wp).relevance, "direct")
   assert.equal(keywordRelevance("besparing hybride warmtepomp", wp).relevance, "indirect")
-  assert.equal(keywordRelevance("subsidie warmtepomp zwolle", wp, q => /zwolle/.test(q)).relevance, "indirect")
+  // Locatie-intentie is niet relevant voor een algemene vraag (hoort bij de regiopagina)
+  assert.equal(keywordRelevance("subsidie warmtepomp zwolle", wp, q => /zwolle/.test(q)).relevance, "niet")
   assert.equal(keywordRelevance("subsidie zonnepanelen deventer", focusOf("Zonnepark bij Schiphol dat piloten verblindde")).relevance, "niet")
 })
 test("zoekwoorden: direct eerst, niet-relevante vallen weg", () => {

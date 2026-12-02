@@ -17,6 +17,7 @@ import { PREFERENCE_MIN } from "@/lib/learning"
 import { coverageText, type Coverage } from "./coverage"
 import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, GENERIC_SUFFIX, isCustomerQuestion, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
 import { SCORE_MODEL, type Insight } from "./model"
+import { ACTION_META, checkOverlap, LEVEL_LABEL, type SitePage } from "./overlap"
 
 export const dayMs = 86400000
 export const ageOf = (iso: string | null | undefined) => (iso ? Math.max(0, (Date.now() - new Date(iso).getTime()) / dayMs) : null)
@@ -193,6 +194,7 @@ export interface Draft {
   question?: string                   // wat wil de woningeigenaar weten? (anders afgeleid uit de titel)
   kind?: Kind                         // soort vraag; anders afgeleid
   fixedKeywords?: boolean             // zoekwoorden zijn al beoordeeld (klantvragen uit Search Console)
+  rerate?: KeywordRef[]               // deze zoekwoorden opnieuw beoordelen (samengevoegde kans: niet uit alle zoekwoorden opnieuw kiezen)
   potential?: string[]                // concrete onderbouwing van groeipotentieel zonder meting
   evidence?: string[]                 // extra onderbouwing (bijv. groeiend artikel)
   sameQuestion?: { title: string; path: string | null; level?: "vraag" | "thema" } | null   // bestaande pagina met dezelfde hoofdvraag (of hetzelfde thema)
@@ -205,9 +207,10 @@ export interface Ctx {
   hasArticles: boolean
   queries: KeywordRef[]
   prevQueries?: Map<string, number>   // vertoningen per zoekwoord in de 28 dagen daarvóór (voor gemeten groei)
+  pages?: SitePage[]                  // gelezen pagina's van de site met kopjes en tekst (overlapcontrole)
   capacity: Map<string, CapacityMode>
   places: Map<string, Place>          // "zwolle" → { name: "Zwolle", path: "/regio/overijssel/zwolle" }
-  existing: (Pick<ContentIdea, "id" | "fingerprint" | "origin" | "status" | "service" | "sources" | "created_at" | "title"> & Partial<Pick<ContentIdea, "summary" | "why_now" | "feedback" | "impact" | "decision_note" | "regions" | "published_url" | "published_at" | "target_page" | "advice">>)[]
+  existing: (Pick<ContentIdea, "id" | "fingerprint" | "origin" | "status" | "service" | "sources" | "created_at" | "title"> & Partial<Pick<ContentIdea, "summary" | "why_now" | "feedback" | "impact" | "decision_note" | "regions" | "published_url" | "published_at" | "target_page" | "advice" | "insight">>)[]
   ignoreRejections?: Set<string>      // "dienst|herkomst" van teruggedraaide lessen
   confirmedRejections?: Set<string>   // "dienst|herkomst" van bevestigde voorstellen (tellen al vanaf één afwijzing)
   learned?: Learned                   // geleerd uit de eigen toelichtingen bij afwijzingen
@@ -286,7 +289,7 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   const focus = focusOf(head, d.subject)
   const question = d.question || explicit?.replace(GENERIC_SUFFIX, "?") || d.assessment?.question || questionOf(d.titleOverride?.[0]?.title || d.subject, kind, focus.concepts)
   // Zoekwoorden: alleen wat inhoudelijk bij de vraag hoort. Direct telt mee, indirect is context.
-  const kw: KeywordRef[] = d.fixedKeywords ? d.keywords : rateKeywords(ctx.queries, { ...focus, place: !!d.targetPage?.startsWith("/regio/") }, placeTest(ctx))
+  const kw: KeywordRef[] = d.fixedKeywords ? d.keywords : rateKeywords(d.rerate || ctx.queries, { ...focus, place: !!d.targetPage?.startsWith("/regio/") }, placeTest(ctx))
   const direct = directOnly(kw), indirect = kw.filter(k => k.relevance === "indirect")
   const demand = sumImpressions(direct), demandIndirect = sumImpressions(indirect)
   const prev = ctx.prevQueries
@@ -295,7 +298,10 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   const fb = feedbackEffects(ctx.learned, { subject: d.subject, summary: d.summary, whyNow: d.whyNow, origin: d.origin, impact: d.impact, regions: d.regions, demand, kind, proposal: d.assessment?.proposal })
   if (d.coveredBy) fb.matches.push({ label: `staat al op de site (${d.coveredBy.path || d.coveredBy.title})`, ids: [d.coveredBy.id] })
   const similar = new Set([...rejectedIds(ctx, d.service, d.origin), ...fb.matches.flatMap(m => m.ids)])
-  const found = d.sameQuestion !== undefined ? (d.sameQuestion ? { level: "vraag" as const, ...d.sameQuestion } : null) : existingAnswer(head, ctx)
+  // Overlapcontrole vóór de score: wordt deze klantvraag al beantwoord op de site of door een andere kans?
+  const ov = ctx.pages && !["reparatie", "buiten", "nieuws"].includes(kind) ? checkOverlap(question, ctx.pages, ctx.existing as any[], { demand, kind }) : null
+  const ovHit = ov && ov.action !== "nieuw" ? ov : null
+  const found = ovHit ? null : d.sameQuestion !== undefined ? (d.sameQuestion ? { level: "vraag" as const, ...d.sameQuestion } : null) : existingAnswer(head, ctx)
   const same = found?.level === "vraag" ? found : null
   const theme = found?.level === "thema" ? found : null
   // Beredeneerd groeipotentieel: alleen concrete aanleidingen, nooit als meting
@@ -304,8 +310,10 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   if (kind === "E" && year > new Date().getFullYear()) potential.push(`de regel of subsidie gaat in ${year} in; vragen nemen rond die datum toe`)
   if (d.origin === "seizoen") potential.push("seizoensvraag: speelt elk jaar in deze maanden")
   if (!demand && demandIndirect >= 50) potential.push(`verwante zoekwoorden hebben samen ${demandIndirect.toLocaleString("nl-NL")} vertoningen`)
-  const scored = scoreIdea({ origin: d.origin, ageDays: d.ageDays, service: d.service, impact: d.impact, kind, concepts: focus.concepts, demand, keywordCount: direct.length, indirectDemand: demandIndirect, growth, potential, coverage: same ? "zelfde-vraag" : d.coveredBy || theme ? "onderwerp" : "geen", proposal: d.assessment?.proposal, temporary: d.assessment?.temporary, urgency: d.urgency, reliability: d.reliability, capacity, rejectedSimilar: similar.size, feedback: { reasons: fb.matches.map(m => m.label), actWeight: fb.actWeight } })
-  const format = d.format || (same?.path || d.coveredBy?.path ? "Update bestaande pagina" : kind === "D" ? "Vergelijking" : kind === "F" ? "Stappenplan" : formatFor(d.origin, d.impact, d.ageDays))
+  const scored = scoreIdea({ origin: d.origin, ageDays: d.ageDays, service: d.service, impact: d.impact, kind, concepts: focus.concepts, demand, keywordCount: direct.length, indirectDemand: demandIndirect, growth, potential, coverage: same ? "zelfde-vraag" : d.coveredBy || theme ? "onderwerp" : "geen", overlap: ov ? { action: ov.action, why: ov.motivation } : null, proposal: d.assessment?.proposal, temporary: d.assessment?.temporary, urgency: d.urgency, reliability: d.reliability, capacity, rejectedSimilar: similar.size, feedback: { reasons: fb.matches.map(m => m.label), actWeight: fb.actWeight } })
+  const ovPage = ovHit ? ovHit.matches[0]?.path || ovHit.ideas.find(i => i.path)?.path || null : null
+  const ovAdvice = ovHit ? ACTION_META[ovHit.action].advice : null
+  const format = ovAdvice && ovAdvice !== "nieuw" ? "Update bestaande pagina" : d.format || (same?.path || d.coveredBy?.path ? "Update bestaande pagina" : kind === "D" ? "Vergelijking" : kind === "F" ? "Stappenplan" : formatFor(d.origin, d.impact, d.ageDays))
   const page = servicePage(d.service)
   const pageExists = d.service && d.service !== SCAN_SERVICE ? ctx.services.includes(d.service) : true
   const ownQuestion = kind !== "nieuws" && /\?$/.test(question) && question.length <= TITLE_MAX && !d.titleOverride
@@ -313,15 +321,16 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   const angle = ownQuestion ? "neutraal" : options.find(o => o.angle === defaultAngle(d.impact))?.angle || options[0].angle
   const cov = d.coveredBy?.path ? d.coveredBy : null
   const warnPage = d.assessment?.decision === "bijwerken" && d.assessment.warning && pageExists && d.service !== SCAN_SERVICE ? page : null
-  const advice = same?.path || theme?.path || cov || warnPage ? "bijwerken" : d.advice || "nieuw"
-  const target = same?.path || theme?.path || (cov ? cov.path : warnPage || (d.targetPage !== undefined ? d.targetPage : pageExists ? page : null))
+  const advice = warnPage ? "bijwerken" : ovAdvice && ovAdvice !== "nieuw" ? ovAdvice : same?.path || theme?.path || cov ? "bijwerken" : d.advice || "nieuw"
+  const target = warnPage || (ovPage && ovAdvice !== "nieuw" ? ovPage : null) || same?.path || theme?.path || (cov ? cov.path : (d.targetPage !== undefined ? d.targetPage : pageExists ? page : null))
   const notes: string[] = []
+  if (ovHit) notes.push(`${ACTION_META[ovHit.action].label}: ${ovHit.motivation}`)
   if (same) notes.push(`Dezelfde hoofdvraag wordt al beantwoord in "${same.title}"${same.path ? ` (${same.path})` : ""}: vul die pagina aan in plaats van een nieuw artikel.`)
   if (d.coveredBy) notes.push(`${coverageText(d.coveredBy)}${cov ? "" : " Controleer of dit daar al in staat voordat je iets nieuws maakt."}`)
   if (theme) notes.push(`Er staat al een artikel over dit thema: "${theme.title}"${theme.path ? ` (${theme.path})` : ""}. Werk dat bij in plaats van een tweede artikel te schrijven; alleen een eigen artikel als de vraag daar niet in past.`)
   if (warnPage) notes.push(`Voeg een korte waarschuwing toe aan ${warnPage}; een los nieuwsartikel is niet nodig.`)
-  if (advice === "bijwerken" && !same && !theme && !warnPage) notes.push(`Werk ${target} bij in plaats van een nieuwe pagina te maken${!cov && d.adviceReason ? `: ${d.adviceReason}` : ""}. Een los artikel alleen als het onderwerp daar niet past; anders gaan eigen pagina's met elkaar concurreren.`)
-  else if (advice === "nieuw") notes.push(pageExists && d.service !== SCAN_SERVICE ? `Nieuw artikel. Link vanuit het artikel naar ${page}, zodat beide niet om dezelfde zoekwoorden concurreren.` : "Nieuw artikel: er is geen bestaande pagina die deze vraag beantwoordt.")
+  if (advice === "bijwerken" && !same && !theme && !warnPage && !ovHit) notes.push(`Werk ${target} bij in plaats van een nieuwe pagina te maken${!cov && d.adviceReason ? `: ${d.adviceReason}` : ""}. Een los artikel alleen als het onderwerp daar niet past; anders gaan eigen pagina's met elkaar concurreren.`)
+  else if (advice === "nieuw" && !ovHit) notes.push(pageExists && d.service !== SCAN_SERVICE ? `Nieuw artikel. Link vanuit het artikel naar ${page}, zodat beide niet om dezelfde zoekwoorden concurreren.` : "Nieuw artikel: er is geen bestaande pagina die deze vraag beantwoordt.")
   if (advice === "nieuw" && d.adviceReason) notes.push(d.adviceReason)
   if (advice === "nieuw" && !ctx.hasArticles) notes.push("De site heeft nog geen blog- of nieuwssectie. Vraag de websitebouwer daar een plek voor te maken (bijvoorbeeld /kennis/… of /nieuws/…).")
   const rn = regionNote(d.regions, capacity)
@@ -348,10 +357,13 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   const insight: Insight = {
     question, kind, why: WHY[kind](focus.concepts.filter(c => !["kosten", "subsidie"].includes(c) || kind === "C" || kind === "E")),
     evidence, fit: fitPart.why,
-    existing: same ? `Ja: "${same.title}"${same.path ? ` (${same.path})` : ""} beantwoordt dezelfde hoofdvraag.` : theme ? `Deels: "${theme.title}"${theme.path ? ` (${theme.path})` : ""} gaat over hetzelfde thema; vul die aan.` : d.coveredBy ? coverageText(d.coveredBy) : warnPage ? `De dienstpagina ${warnPage} is de plek voor deze waarschuwing.` : advice === "bijwerken" && target ? `Bestaande pagina ${target} kan dit dragen.` : "Geen bestaande pagina met dezelfde hoofdvraag gevonden.",
+    existing: ovHit ? `${LEVEL_LABEL[ovHit.level]}: ${ovHit.motivation}` : same ? `Ja: "${same.title}"${same.path ? ` (${same.path})` : ""} beantwoordt dezelfde hoofdvraag.` : theme ? `Deels: "${theme.title}"${theme.path ? ` (${theme.path})` : ""} gaat over hetzelfde thema; vul die aan.` : d.coveredBy ? coverageText(d.coveredBy) : warnPage ? `De dienstpagina ${warnPage} is de plek voor deze waarschuwing.` : advice === "bijwerken" && target ? `Bestaande pagina ${target} kan dit dragen.` : "Geen bestaande pagina met dezelfde hoofdvraag gevonden.",
     uncertainty, demandDirect: demand, demandIndirect,
     measuredShare: searchPts ? (demandPart.points + (growPart.basis === "gemeten" ? growPart.points : 0)) / searchPts : 0,
     concepts: focus.concepts,
+    overlap: ov,
+    // Relevantie van de klantvraag (los van de vraag of er nieuwe content nodig is)
+    relevance: { points: scored.parts.filter(p => ["Klantprobleem of informatiebehoefte", "Aansluiting op Gijs", "Zoekvraag (gemeten)", "Groeipotentieel", "Kans op energiescanaanvraag"].includes(p.label)).reduce((s, p) => s + p.points, 0), max: 80 },
   }
   const effortKind = advice === "bijwerken" ? "middel" : /uitgebreid|kennisartikel|vergelijking|stappenplan/i.test(format) ? "groot" : "middel"
 

@@ -31,7 +31,14 @@ export function buildBriefing(idea: ContentIdea, learned: string[] = [], style: 
   L.push(`DOEL: ${idea.goal || ""}`)
   L.push(`CALL-TO-ACTION: ${idea.cta || "Plan een energiescan"}.`)
   if (idea.insight?.question) L.push(`KLANTVRAAG die het artikel beantwoordt: ${idea.insight.question}`)
-  const directKw = (idea.keywords || []).filter(k => k.relevance !== "indirect")
+  const ov = idea.insight?.overlap
+  if (ov && ov.matches.length) {
+    L.push("")
+    L.push(`BESTAANDE CONTENT (overlapcontrole: ${ov.level}; advies: ${ov.action}). Herhaal dit niet, verwijs ernaar of vul het aan:`)
+    ov.matches.forEach(m => L.push(`- ${m.path}${m.heading ? ` — kop "${m.heading}"` : ""}${m.words ? ` (${m.words} woorden)` : ""}`))
+    if (ov.exception) L.push(`Waarom toch een eigen artikel: ${ov.exception}`)
+  }
+  const directKw = (idea.keywords || []).filter(k => !k.relevance || k.relevance === "direct")
   if (directKw.length) {
     L.push("")
     L.push("ZOEKWOORDEN waarop mensen nu zoeken (Search Console, 28 dagen; verwerk de belangrijkste natuurlijk in titel, tussenkoppen en tekst):")

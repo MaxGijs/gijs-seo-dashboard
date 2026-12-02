@@ -6,6 +6,7 @@
 import type { ContentIdea, KeywordRef } from "@/lib/content/model"
 import { SCORE_MODELS } from "@/lib/content/model"
 import { CATEGORY_META } from "@/lib/content/customer"
+import { ACTION_META, LEVEL_LABEL, type OverlapCheck } from "@/lib/content/overlap"
 import { effortForIdea } from "@/lib/effort"
 import { num, pos } from "@/lib/format"
 import { scoreTone } from "./ContentView"
@@ -19,6 +20,7 @@ export function CustomerInsight({ idea, score }: { idea: ContentIdea; score: num
   const model = idea.score_model || "v2"
   const history = idea.score_history || []
   const share = Math.round((ins.measuredShare || 0) * 100)
+  const ov = ins.overlap || null
   return (
     <table className="ptable ptable-kv summary-table insight-table">
       <tbody>
@@ -33,8 +35,12 @@ export function CustomerInsight({ idea, score }: { idea: ContentIdea; score: num
           </p>
         </td></tr>
         <tr><th scope="row">Aansluiting op Gijs</th><td>{ins.fit}</td></tr>
-        <tr><th scope="row">Bestaande content</th><td>{ins.existing}</td></tr>
-        <tr><th scope="row">Advies</th><td>{idea.advice === "bijwerken" ? "Bestaande pagina bijwerken" : idea.advice === "niets" ? "Niets doen" : "Nieuw artikel"}{idea.target_page ? <span className="subtle"> ({idea.target_page})</span> : null}</td></tr>
+        {ins.relevance && <tr><th scope="row">Relevantie van de vraag</th><td>{ins.relevance.points >= 55 ? "Hoog" : ins.relevance.points >= 35 ? "Middel" : "Laag"} <span className="subtle">({ins.relevance.points} van {ins.relevance.max}: klantprobleem, aansluiting, zoekvraag en kans op een aanvraag)</span></td></tr>}
+        {ov ? <>
+          <tr><th scope="row">Nieuw artikel nodig?</th><td><b>{ov.newArticle === "ja" ? "Ja" : ov.newArticle === "overwegen" ? "Overwegen" : "Nee"}</b> <span className="subtle">· aanbevolen actie: {ACTION_META[ov.action].label.toLowerCase()}</span></td></tr>
+          <tr><th scope="row">Bestaande content</th><td><OverlapEvidence ov={ov} /></td></tr>
+        </> : <tr><th scope="row">Bestaande content</th><td>{ins.existing}</td></tr>}
+        <tr><th scope="row">Advies</th><td>{ov && ov.action !== "nieuw" ? ACTION_META[ov.action].label : idea.advice === "bijwerken" ? "Bestaande pagina bijwerken" : idea.advice === "niets" ? "Niets doen" : "Nieuw artikel"}{idea.target_page ? <span className="subtle"> ({idea.target_page})</span> : null}</td></tr>
         <tr><th scope="row">Prioriteit</th><td>{idea.priority ? idea.priority[0].toUpperCase() + idea.priority.slice(1) : "—"} <span className="subtle">· inspanning <span title={effort.why}>{effort.label.toLowerCase()}</span></span></td></tr>
         <tr><th scope="row">Onzekerheid</th><td>{ins.uncertainty.length ? <ul className="insight-list">{ins.uncertainty.map((u, i) => <li key={i}>{u}</li>)}</ul> : "—"}</td></tr>
         <tr><th scope="row">GIC-score</th><td>
@@ -48,11 +54,35 @@ export function CustomerInsight({ idea, score }: { idea: ContentIdea; score: num
   )
 }
 
-// Zoekwoorden gesplitst in direct relevant (telt mee) en indirect relevant (alleen context)
+// Bewijs van de overlapcontrole: welke pagina, welke kop, welk stuk tekst, hoe sterk, voldoende of niet
+function OverlapEvidence({ ov }: { ov: OverlapCheck }) {
+  const site = "https://www.groeninjestraat.nl"
+  return (
+    <div className="overlap-ev">
+      <p style={{ margin: 0 }}><span className={`badge tone-${ov.level === "exact" || ov.level === "semantisch" ? "warning" : ov.level === "geen" ? "success" : "neutral"}`}>Overlap: {LEVEL_LABEL[ov.level].toLowerCase()}</span></p>
+      {ov.matches.map((m, i) => (
+        <div key={`${m.path}-${i}`} className="overlap-match">
+          <p style={{ margin: 0 }}><a href={`${site}${m.path}`} target="_blank" rel="noopener noreferrer">{m.path}</a> <span className="subtle">· {LEVEL_LABEL[m.level].toLowerCase()}{m.pageType ? ` · ${m.pageType === "maatregel" ? "maatregelpagina" : m.pageType === "artikel" ? "kennisartikel" : m.pageType}` : ""}</span></p>
+          {m.heading && <p style={{ margin: "2px 0 0" }}>Gevonden {m.headingLevel ? `H${m.headingLevel}` : "kop"}: <b>{m.heading}</b></p>}
+          {m.passage && <blockquote className="overlap-quote">{m.passage}</blockquote>}
+          {(m.level === "exact" || m.level === "semantisch") && <p className="field-hint" style={{ margin: "2px 0 0" }}>Bestaand antwoord voldoende: {m.sufficient === null ? "nog niet beoordeeld (tekst nog niet gelezen)" : m.sufficient ? `ja (${m.words} woorden)` : `nee, kort (${m.words} woorden)`}</p>}
+          <p className="field-hint" style={{ margin: "2px 0 0" }}>{m.why}</p>
+        </div>
+      ))}
+      {ov.ideas.map(i => <p key={i.id} className="field-hint" style={{ margin: "6px 0 0" }}>{i.why}{i.path ? ` Volgens de toelichting staat het op ${i.path}.` : ""}{i.note ? ` "${i.note}"` : ""}</p>)}
+      <p style={{ margin: "8px 0 0" }}><b>Motivatie:</b> {ov.motivation}</p>
+      {ov.exception && <p className="field-hint" style={{ margin: "4px 0 0" }}>Waarom toch een nieuw artikel: {ov.exception}</p>}
+      <p className="field-hint" style={{ margin: "4px 0 0" }}>Vergeleken met {ov.checkedPages} gelezen pagina's van groeninjestraat.nl{ov.textRead ? " (kopjes en tekst)" : " (alleen kopjes)"} en met lopende, uitgestelde, samengevoegde en afgewezen kansen.</p>
+    </div>
+  )
+}
+
+// Zoekwoorden: direct relevant (telt mee), indirect relevant (context) en niet relevant (met reden)
 export function KeywordRelevance({ keywords }: { keywords: KeywordRef[] }) {
   const rated = keywords.some(k => k.relevance)
-  const direct = rated ? keywords.filter(k => k.relevance !== "indirect") : keywords
+  const direct = rated ? keywords.filter(k => !k.relevance || k.relevance === "direct") : keywords
   const indirect = rated ? keywords.filter(k => k.relevance === "indirect") : []
+  const niet = rated ? keywords.filter(k => k.relevance === "niet") : []
   const total = (l: KeywordRef[]) => l.reduce((s, k) => s + k.impressions, 0)
   const table = (rows: KeywordRef[], label: string) => (
     <div className="kw-scroll">
@@ -71,6 +101,12 @@ export function KeywordRelevance({ keywords }: { keywords: KeywordRef[] }) {
         <details style={{ marginTop: 10 }}>
           <summary className="field-label" style={{ cursor: "pointer" }}>Indirect relevante zoekwoorden ({indirect.length}, {num(total(indirect))} vertoningen) <span className="subtle">: alleen context, tellen niet mee</span></summary>
           {table(indirect, "Totaal indirect")}
+        </details>
+      )}
+      {niet.length > 0 && (
+        <details style={{ marginTop: 10 }}>
+          <summary className="field-label" style={{ cursor: "pointer" }}>Niet relevant ({niet.length}) <span className="subtle">: lijken erop, maar andere dienst, plaats of zoekintentie</span></summary>
+          {table(niet, "Totaal niet relevant")}
         </details>
       )}
     </>

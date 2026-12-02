@@ -146,7 +146,7 @@ export const isPageUpdate = (i: { advice?: string | null }) => i.advice === "bij
 // De zoekwoorden waarop we meten: die van de kans, meest gezocht eerst (hooguit 10)
 export function updateQueries(keywords: { query: string; impressions: number; relevance?: string }[] | null | undefined) {
   // Alleen direct relevante zoekwoorden (indirecte zijn context en zeggen niets over het effect)
-  return [...(keywords || [])].filter(k => k.relevance !== "indirect").sort((a, b) => (b.impressions || 0) - (a.impressions || 0)).slice(0, 10).map(k => k.query.toLowerCase().trim()).filter(Boolean)
+  return [...(keywords || [])].filter(k => !k.relevance || k.relevance === "direct").sort((a, b) => (b.impressions || 0) - (a.impressions || 0)).slice(0, 10).map(k => k.query.toLowerCase().trim()).filter(Boolean)
 }
 
 // Voor het route-geheugen per pagina (lib/routes.ts): een bijgewerkte pagina is een poging met de route "inhoud"

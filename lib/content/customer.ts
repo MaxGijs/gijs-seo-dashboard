@@ -39,7 +39,7 @@ export const CONCEPTS: Concept[] = [
   { id: "salderen", label: "salderen", kind: "thema", re: /salder/, family: "stroom" },
   { id: "nettarieven", label: "nettarieven", kind: "thema", re: /nettarie|netbeheerkost|dynamisch (net)?tarie|capaciteitstarie|terugleverkost|terugleververgoeding|netbeheerder.{0,40}tarie|tarie.{0,30}netbeheerder/, family: "stroom" },
   { id: "stroomnet", label: "stroomnet", kind: "thema", re: /stroomnet|netcongestie|vol (stroom)?net|aansluiting (te )?verzwar|zwaardere aansluiting|verzwaren van (de|je|mijn) aansluiting/, family: "stroom" },
-  { id: "stroomuitval", label: "stroomuitval en noodstroom", kind: "thema", re: /stroomuitval|stroomstoring|stroom (uit)?valt|valt de stroom uit|uitval van (de )?stroom|zonder stroom|black-?out|noodstroom|back-?up ?stroom|eilandmodus|noodsituatie|denk vooruit/, family: "stroom" },
+  { id: "stroomuitval", label: "stroomuitval en noodstroom", kind: "thema", re: /stroomuitval|stroomstoring|stroom (uit)?valt|valt de stroom uit|uitval van (de )?stroom|stroom bij uitval|bij (een )?(stroom)?uitval|zonder stroom|black-?out|noodstroom|back-?up ?stroom|eilandmodus|noodsituatie|denk vooruit/, family: "stroom" },
   { id: "energiescan", label: "energiescan en advies", kind: "thema", re: /energiescan|energieadvies|maatwerkadvies|energielabel|waar (moet ik )?begin|eerst(e stap)?/ },
   { id: "geluid", label: "geluid", kind: "thema", re: /geluid|lawaai|herrie|decibel/ },
   { id: "ruimte", label: "woningtype en ruimte", kind: "thema", re: /rijtjeshuis|tussenwoning|hoekwoning|kleine tuin|weinig ruimte|appartement|buitenunit|zonder kruipruimte/ },
@@ -122,13 +122,34 @@ export const isCustomerQuestion = (title: string) => /\?\s*$/.test(title.trim())
 // ── Zoekwoordrelevantie ─────────────────────────────────────────────────────
 
 export type Relevance = "direct" | "indirect" | "niet"
-export interface Focus { concepts: string[]; place?: boolean }
+export interface Focus { concepts: string[]; aspects?: string[]; place?: boolean }
+
+// ── Informatiebehoefte (wat wil de woningeigenaar precies weten?) ──────────
+// Twee vragen over dezelfde maatregel zijn niet dezelfde vraag als de informatiebehoefte verschilt:
+// "Wat kost spouwmuurisolatie?" (kosten) is iets anders dan "Hoeveel graden scheelt spouwmuurisolatie?" (effect).
+export const ASPECTS: { id: string; label: string; re: RegExp }[] = [
+  { id: "kosten", label: "kosten en prijs", re: /\bkost|prijs|tarief|goedkoo|\bduur\b|investering|per m2|per vierkante|\beuro\b/ },
+  { id: "besparing", label: "besparing en terugverdientijd", re: /bespa|terugverdien|rendab|rendement|opbrengst|levert .{0,12}op|geld waard|\bloont|\blonen\b/ },
+  { id: "effect", label: "effect op temperatuur en comfort", re: /hoeveel graden|graden (warmer|verschil|scheelt)|scheelt|warmer worden|comfortabeler|effect van|verschil (merk|voel)/ },
+  { id: "symptoom", label: "probleem of symptoom in huis", re: /condens|\bijs\b|ijsbloem|beslagen|schimmel|vocht|tocht|blijft .{0,20}koud|(huis|woning|kamer|vloer|muur|muren|voeten) .{0,12}koud|koud (in|aan) (huis|de)|koude (vloer|muur|muren|voeten|woning)|\bnat(te)?\b|\blekt\b|warmteverlies|muffe?\b/ },
+  { id: "geschikt", label: "geschiktheid voor de woning", re: /geschikt|past (dit|het|een)? ?bij|mogelijk (in|bij|zonder)|in een (rijtjeshuis|appartement|oud|jaren|hoekwoning|tussenwoning)|\bnodig\b|zin (als|bij|met)|zonder (kruipruimte|spouw|buitenunit)/ },
+  { id: "vergelijking", label: "vergelijking of keuze", re: /\bvs\b|versus|verschil tussen|of (een )?(volledig|all[- ]?electric|hybride|triple|hr\+\+|warmtepomp|cv)|welke (soort|is beter|kiezen)|beter dan|\bkiezen\b|\bkeuze\b|hybride of/ },
+  { id: "werking", label: "uitleg en werking", re: /^(wat is|wat zijn)\b|hoe werkt|\bwerking\b|betekenis|wat betekent|uitleg/ },
+  { id: "uitvoering", label: "uitvoering en installatie", re: /plaatsen|installatie|installeren|aanleggen|hoe lang duurt|stappenplan|laten (plaatsen|aanleggen|isoleren|installeren)|zelf (doen|isoleren|plaatsen)|aanbrengen|vergunning/ },
+  { id: "regels", label: "regels en subsidie", re: /subsidie|\bisde\b|regeling|verplicht|\bwet\b|regels|salder/ },
+  { id: "risico", label: "risico's en nadelen", re: /risico|nadeel|nadelen|gevaar|schade|problemen met|uf-schuim|asbest/ },
+  { id: "onderhoud", label: "onderhoud en levensduur", re: /onderhoud|levensduur|gaat .{0,10}mee|schoonmaken/ },
+]
+// Zoekt een bedrijf of dienst, geen antwoord (commerciële of locatie-intentie)
+export const PROVIDER = /bedrijf|bedrijven|installateur|aannemer|specialist|in de buurt|offerte|website|vacature|werken bij|monteur/
+export const aspectsOf = (text: string) => { const t = norm(text); return ASPECTS.filter(a => a.re.test(t)).map(a => a.id) }
+export const aspectLabel = (id: string) => ASPECTS.find(a => a.id === id)?.label || id
 
 // De hoofdonderwerpen van een voorstel: uit de titel, aangevuld met het onderwerp als de titel weinig zegt
 export function focusOf(title: string, subject?: string | null): Focus {
   const fromTitle = conceptsIn(title)
   const meaningful = fromTitle.filter(id => !INTENT_THEMES.includes(id))
-  return { concepts: meaningful.length ? fromTitle : [...new Set([...fromTitle, ...conceptsIn(subject || "")])] }
+  return { concepts: meaningful.length ? fromTitle : [...new Set([...fromTitle, ...conceptsIn(subject || "")])], aspects: aspectsOf(title) }
 }
 
 export function keywordRelevance(query: string, focus: Focus, isPlace?: (q: string) => boolean): { relevance: Relevance; why: string } {
@@ -137,43 +158,64 @@ export function keywordRelevance(query: string, focus: Focus, isPlace?: (q: stri
   const qc = conceptsIn(q), ic = focus.concepts
   if (!ic.length) return { relevance: "niet", why: "Het voorstel heeft geen herkenbaar onderwerp om zoekwoorden aan te koppelen." }
   if (!qc.length) return { relevance: "niet", why: "Geen onderwerp van het voorstel in dit zoekwoord." }
+  // Iemand zoekt een bedrijf of een plaats: andere zoekintentie dan een antwoord op deze vraag
+  if (PROVIDER.test(q)) return { relevance: "niet", why: "Zoekt een bedrijf of dienst (commerciële intentie), niet het antwoord op deze vraag." }
+  if (!focus.place && isPlace?.(q)) return { relevance: "niet", why: "Plaatsgebonden zoekvraag: hoort bij de regiopagina, niet bij deze vraag." }
   const Mi = kindOf(ic, "maatregel"), Mq = kindOf(qc, "maatregel")
   const Ti = kindOf(ic, "thema").filter(t => !INTENT_THEMES.includes(t) || ic.includes(t)), Tq = kindOf(qc, "thema")
   const shared = qc.filter(c => ic.some(x => measureMatch(c, x)))
   const famShared = [...familiesOf(qc)].some(f => familiesOf(ic).has(f))
   const measureOk = !Mi.length ? true : Mq.some(m => Mi.some(x => measureMatch(m, x)))
   const measureConflict = Mi.length > 0 && Mq.length > 0 && !measureOk
-  if (!shared.length) return famShared
+  // Een andere dienst (dakisolatie bij een vraag over isolatieglas) is niet relevant; alleen een verwant thema is context
+  // Andere dienst = beide noemen een maatregel die Gijs als eigen dienst levert, en die verschillen
+  const svc = (ids: string[]) => ids.map(id => BY_ID.get(id)?.service).filter(Boolean) as string[]
+  const specificConflict = svc(Mi).length > 0 && svc(Mq).length > 0 && !svc(Mq).some(x => svc(Mi).includes(x))
+  if (!shared.length) return famShared && !specificConflict
     ? { relevance: "indirect", why: `Verwant onderwerp (${qc.map(conceptLabel).join(", ")}), maar niet de vraag van dit voorstel.` }
     : { relevance: "niet", why: `Gaat over ${qc.map(conceptLabel).join(", ")}, niet over ${ic.map(conceptLabel).join(", ")}.` }
-  if (measureConflict) return famShared
+  if (measureConflict) return famShared && !specificConflict
     ? { relevance: "indirect", why: `Andere maatregel (${Mq.map(conceptLabel).join(", ")}) binnen hetzelfde onderwerp.` }
-    : { relevance: "niet", why: `Gaat over ${Mq.map(conceptLabel).join(", ")}, niet over ${Mi.map(conceptLabel).join(", ")}.` }
+    : { relevance: "niet", why: `Andere dienst: ${Mq.map(conceptLabel).join(", ")} in plaats van ${Mi.map(conceptLabel).join(", ")}.` }
+  // Voorstel over een specifieke maatregel, zoekwoord alleen over "isolatie" in het algemeen: verwant, niet dezelfde vraag
+  const specificMi = Mi.filter(m => m !== ISO)
+  if (specificMi.length && !Mq.some(m => specificMi.includes(m)) && Mq.includes(ISO)) return { relevance: "indirect", why: `Algemeen over isolatie, niet specifiek over ${specificMi.map(conceptLabel).join(", ")}.` }
+  // Voorstel over een maatregel, zoekwoord over het probleem in het algemeen (zonder maatregel): verwant
+  if (specificMi.length && !Mq.length) return { relevance: "indirect", why: `Gaat over ${kindOf(qc, "thema").map(conceptLabel).join(", ") || "het onderwerp"} in het algemeen, niet over ${specificMi.map(conceptLabel).join(", ")}.` }
   // Voorstel over een probleem zonder maatregel, zoekwoord over één specifieke oplossing: verwant, niet dezelfde vraag
   if (!Mi.length && Mq.length && Ti.length) return { relevance: "indirect", why: `Gaat over een specifieke oplossing (${Mq.map(conceptLabel).join(", ")}); het voorstel gaat over het probleem zelf.` }
   // Thema's van het voorstel moeten terugkomen (bv. vocht bij "vochtige kruipruimte")
-  const themeOk = !Ti.length || Tq.some(t => Ti.includes(t))
+  // (of dezelfde informatiebehoefte: "ijs op dubbel glas" is hetzelfde symptoom als condens op het glas)
+  const themeOk = !Ti.length || Tq.some(t => Ti.includes(t)) || aspectsOf(q).some(x => (focus.aspects || []).includes(x) && x === "symptoom")
   if (!themeOk) return { relevance: "indirect", why: `Zelfde maatregel, andere vraag (${Tq.length ? Tq.map(conceptLabel).join(", ") : "algemeen"}).` }
   // Kosten of subsidie in het zoekwoord, terwijl het voorstel daar niet over gaat: andere zoekintentie
   const otherIntent = Tq.filter(t => INTENT_THEMES.includes(t) && !ic.includes(t))
   if (otherIntent.length) return { relevance: "indirect", why: `Andere zoekintentie: ${otherIntent.map(conceptLabel).join(" en ")}.` }
-  // Plaatsnaam: hoort bij de regiopagina, niet bij een algemeen artikel
-  if (!focus.place && isPlace?.(q)) return { relevance: "indirect", why: "Plaatsgebonden zoekvraag: hoort bij de regiopagina, niet bij een algemeen artikel." }
-  return { relevance: "direct", why: `Zelfde onderwerp: ${shared.map(conceptLabel).join(", ")}.` }
+  // Informatiebehoefte: zelfde onderwerp is niet genoeg, het zoekwoord moet dezelfde vraag stellen
+  const ia = focus.aspects || [], qa = aspectsOf(q)
+  if (ia.length && qa.length && !qa.some(a => ia.includes(a))) return { relevance: "indirect", why: `Zelfde onderwerp, andere informatiebehoefte: ${qa.map(aspectLabel).join(", ")} in plaats van ${ia.map(aspectLabel).join(", ")}.` }
+  // Kaal zoekwoord ("warmtepomp rijtjeshuis") bij een specifieke vraag: zegt niet dat mensen precies dit willen weten.
+  // Bij een uitleg-vraag ("wat is …") telt het algemene zoekwoord wel.
+  if (ia.length && !ia.includes("werking") && !qa.length) return { relevance: "indirect", why: `Algemeen zoekwoord over ${shared.map(conceptLabel).join(", ")}; zegt niet dat mensen precies dit willen weten (${ia.map(aspectLabel).join(", ")}).` }
+  return { relevance: "direct", why: `Zelfde vraag: ${shared.map(conceptLabel).join(", ")}${qa.length ? `, ${qa.filter(a => ia.includes(a)).map(aspectLabel).join(", ") || qa.map(aspectLabel).join(", ")}` : ""}.` }
 }
 
-export interface RatedKeyword { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect"; why?: string }
-// Alle zoekwoorden beoordelen; direct en indirect bewaren (indirect alleen als context), niet-relevante vallen weg
-export function rateKeywords(queries: { query: string; impressions: number; clicks: number; position: number | null }[], focus: Focus, isPlace?: (q: string) => boolean, max = { direct: 25, indirect: 10 }): RatedKeyword[] {
+export interface RatedKeyword { query: string; impressions: number; clicks: number; position: number | null; relevance?: Relevance; why?: string }
+// Alle zoekwoorden beoordelen. Direct telt mee, indirect is context. Niet relevant wordt alleen bewaard als het
+// zoekwoord er wel op lijkt (zelfde onderwerp of woord), zodat zichtbaar is waaróm het niet meetelt.
+export function rateKeywords(queries: { query: string; impressions: number; clicks: number; position: number | null }[], focus: Focus, isPlace?: (q: string) => boolean, max = { direct: 25, indirect: 10, niet: 8 }): RatedKeyword[] {
   const out: RatedKeyword[] = []
   for (const k of queries) {
     const r = keywordRelevance(k.query, focus, isPlace)
     if (r.relevance !== "niet") out.push({ ...k, relevance: r.relevance, why: r.why })
+    else if (conceptsIn(k.query).some(c => focus.concepts.some(x => measureMatch(c, x)))) out.push({ ...k, relevance: "niet", why: r.why })
   }
   const by = (rel: Relevance) => out.filter(k => k.relevance === rel).sort((a, b) => b.impressions - a.impressions)
-  return [...by("direct").slice(0, max.direct), ...by("indirect").slice(0, max.indirect)]
+  return [...by("direct").slice(0, max.direct), ...by("indirect").slice(0, max.indirect), ...by("niet").slice(0, max.niet ?? 8)]
 }
-export const directOnly = <T extends { relevance?: string }>(kw: T[]) => kw.filter(k => k.relevance !== "indirect")
+// Alleen direct relevante zoekwoorden tellen mee (zonder beoordeling = oud model, telde alles)
+export const isDirect = (k: { relevance?: string }) => !k.relevance || k.relevance === "direct"
+export const directOnly = <T extends { relevance?: string }>(kw: T[]) => kw.filter(isDirect)
 export const sumImpressions = (kw: { impressions: number }[]) => kw.reduce((s, k) => s + (k.impressions || 0), 0)
 
 // ── Nieuws kritisch beoordelen ──────────────────────────────────────────────

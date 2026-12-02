@@ -2,6 +2,7 @@
 
 import { CATEGORY_META } from "@/lib/content/customer"
 import { contentTypeLabel } from "@/lib/content/contentType"
+import { ACTION_SHORT } from "@/lib/content/overlap"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -92,6 +93,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
           <span className="idea-origin">{ORIGIN_ICON[idea.origin]}{ORIGIN_META[idea.origin].label}</span>
           {idea.impact && idea.impact !== "overig" && <Badge tone="neutral">{IMPACT_META[idea.impact].label}</Badge>}
           {idea.status === "gepubliceerd" && <Badge tone="neutral">{contentTypeLabel(idea)}</Badge>}
+          {idea.status !== "gepubliceerd" && idea.insight?.overlap && idea.insight.overlap.action !== "nieuw" && <Badge tone={idea.insight.overlap.newArticle === "nee" ? "warning" : "neutral"} title={idea.insight.overlap.motivation}>{ACTION_SHORT[idea.insight.overlap.action]}</Badge>}
           {idea.insight && <Badge tone={["A", "B", "C", "D", "E", "F"].includes(idea.insight.kind) ? "info" : "warning"} title={CATEGORY_META[idea.insight.kind]?.label}>{CATEGORY_META[idea.insight.kind]?.short}</Badge>}
           <Badge tone="neutral">{serviceLabel(idea.service)}</Badge>
           {idea.regions.length > 0 && <Badge tone="info">{idea.regions.map(r => r[0].toUpperCase() + r.slice(1)).join(", ")}</Badge>}

@@ -37,6 +37,12 @@ export function buildRelevancePrompt(idea: ContentIdea, all: ContentIdea[] = [])
     L.push(`Klantvraag: ${idea.insight.question}`)
     L.push(`Soort vraag: ${CATEGORY_META[idea.insight.kind]?.label || idea.insight.kind}`)
     if (idea.insight.uncertainty?.length) L.push(`Onzeker volgens het dashboard: ${idea.insight.uncertainty.join(" ")}`)
+    const ov = idea.insight.overlap
+    if (ov) {
+      L.push(`Overlap met bestaande content volgens het dashboard: ${ov.level}; aanbevolen actie: ${ov.action}; nieuw artikel nodig: ${ov.newArticle}.`)
+      ov.matches.forEach(m => L.push(`- ${m.path}${m.heading ? ` (kop: "${m.heading}")` : ""}${m.passage ? `: "${m.passage}"` : ""}`))
+      L.push("Controleer zelf of die bestaande pagina's de vraag al goed beantwoorden voordat je een nieuw artikel aanraadt.")
+    }
   }
   L.push("")
   L.push("BRONNEN")

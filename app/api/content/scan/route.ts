@@ -3,7 +3,7 @@ import { requireUser, supabaseConfigured } from "@/lib/server/guard"
 import { scanContent } from "@/lib/server/content"
 import { logged } from "@/lib/server/synclog"
 
-export const maxDuration = 120
+export const maxDuration = 180
 
 // POST /api/content/scan — nu zoeken naar nieuwe kansen (dezelfde scan als 's nachts)
 export async function POST() {

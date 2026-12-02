@@ -1,4 +1,5 @@
 import type { UpdateMeasure } from "./update"
+import { ACTION_META } from "./overlap"
 import { CATEGORY_META, CONCEPTS, fitOf, scanChance } from "./customer"
 // Content Intelligence — gedeelde typen en regels (puur, zonder serveraanroepen).
 //
@@ -29,16 +30,19 @@ export const CONTENT_MODEL_VERSION = 3
 // Scoremodel: staat bij elke kans (score_model), zodat duidelijk blijft volgens welk model een score is berekend.
 // v2 = oud model (actualiteit 25, dienst 20, zoekvraag 20, gevolgen 15, commercieel 10, bron 10).
 // v3 = klantvraaggestuurd (klantprobleem 25, aansluiting 20, zoekvraag en groei 20, energiescan 15, meerwaarde 10, actualiteit 5, bron 5).
-export const SCORE_MODEL = "v3.1"
+export const SCORE_MODEL = "v3.2"
 export const SCORE_MODELS: Record<string, string> = {
   v2: "v2 · nieuwsgericht (tot nov 2026)",
   v3: "v3 · klantvraaggestuurd (30 nov 2026)",
-  "v3.1": "v3.1 · indeling op de hoofdvraag (vanaf 30 nov 2026)",
+  "v3.1": "v3.1 · indeling op de hoofdvraag (30 nov 2026)",
+  "v3.2": "v3.2 · overlapcontrole met bestaande content vóór de score (vanaf 2 dec 2026)",
 }
 // relevance: alleen "direct" telt mee voor de zoekvraag; "indirect" is context. Zonder veld = oud model (alles telde).
-export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect"; why?: string }
+export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect" | "niet"; why?: string }
 // Klantvraag-analyse bij een kans (model v3): wat wil de woningeigenaar weten en hoe zeker is dat?
 export interface Insight {
+  overlap?: import("./overlap").OverlapCheck | null   // overlapcontrole met bewijs (kop, passage, mate, actie)
+  relevance?: { points: number; max: number }        // relevantie van de klantvraag, los van de noodzaak van nieuwe content
   question: string                // klantvraag
   kind: import("./customer").Kind // soort vraag (A–F, nieuws, reparatie, buiten)
   why: string                     // waarom relevant: welk probleem, investering of beslissing
@@ -350,6 +354,7 @@ export interface ScoreInput {
   growth?: { prev: number; cur: number } | null   // direct relevante vertoningen, vorige vs. huidige 28 dagen (gemeten)
   potential?: string[]        // concrete onderbouwing van groeipotentieel zonder gemeten zoekvraag (beredeneerd)
   coverage?: "geen" | "onderwerp" | "zelfde-vraag"
+  overlap?: { action: import("./overlap").ContentAction; why: string } | null   // uitkomst van de overlapcontrole (gaat voor coverage)
   proposal?: boolean          // regelgeving is (nog) een voorstel
   temporary?: boolean         // tijdelijk nieuws
   urgency?: "hoog" | "middel" | "laag"
@@ -399,7 +404,9 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
 
   // 6. Unieke inhoudelijke meerwaarde (10)
   const cov = i.coverage || "geen"
-  parts.push({ label: "Unieke inhoudelijke meerwaarde", points: cov === "geen" ? 10 : cov === "onderwerp" ? 5 : 1, max: 10, basis: "afgeleid",
+  const ovm = i.overlap ? ACTION_META[i.overlap.action] : null
+  if (ovm && i.overlap) parts.push({ label: "Unieke inhoudelijke meerwaarde", points: ovm.points, max: 10, basis: "afgeleid", why: `${ovm.label}. ${i.overlap.why}` })
+  else parts.push({ label: "Unieke inhoudelijke meerwaarde", points: cov === "geen" ? 10 : cov === "onderwerp" ? 5 : 1, max: 10, basis: "afgeleid",
     why: cov === "geen" ? "Geen bestaande pagina of artikel dat deze vraag beantwoordt." : cov === "onderwerp" ? "Er is een verwante pagina: bijwerken, of alleen schrijven met een duidelijk ander antwoord." : "Een bestaande pagina beantwoordt dezelfde hoofdvraag al: een nieuw artikel is nauwelijks nodig." })
 
   // 7. Actualiteit en houdbaarheid (5)
@@ -423,7 +430,9 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
   const capAt = (max: number, why: string) => { if (score > max) { factors.push(`Maximaal ${max}: ${why}`); score = max } }
   if (fit.points === 0) capAt(30, "valt buiten de dienstverlening van Gijs")
   if (i.kind === "nieuws") capAt(40, "nieuws zonder klantvraag mag niet alleen door actualiteit hoog eindigen")
-  if (cov === "zelfde-vraag") capAt(50, "een bestaande pagina beantwoordt dezelfde vraag")
+  if (cov === "zelfde-vraag" && !ovm) capAt(50, "een bestaande pagina beantwoordt dezelfde vraag")
+  // Een relevante vraag die al beantwoord wordt, levert geen hoge score voor nieuwe content op: de score hoort bij de actie
+  if (ovm?.cap != null) capAt(ovm.cap, i.overlap!.action === "monitoren" ? "de vraag wordt al beantwoord; de actie is monitoren, geen nieuw artikel" : i.overlap!.action === "consolideren" ? "twee bestaande pagina's beantwoorden dezelfde vraag; eerst de overlap oplossen" : "de vraag staat al op een bestaande pagina; de actie is die pagina verbeteren")
   if (i.proposal) capAt(60, "de regelgeving is nog een voorstel")
   if (i.origin === "groei" && !i.demand) capAt(60, "vroeg signaal van een groeiend artikel zonder gemeten zoekvraag: een onderzoeksrichting, geen bewezen kans")
   const cap = CAPACITY_META[i.capacity]
@@ -563,7 +572,7 @@ export function consistencyIssues(i: Pick<ContentIdea, "score" | "score_parts" |
   const issues: string[] = []
   const v3 = (i.score_parts || []).find(p => p.label === "Zoekvraag (gemeten)")
   // Model v3: alleen direct relevante zoekwoorden tellen; oud model: alle zoekwoorden in de tabel
-  const kwTotal = (i.keywords || []).filter(k => !v3 || k.relevance !== "indirect").reduce((s, k) => s + (k.impressions || 0), 0)
+  const kwTotal = (i.keywords || []).filter(k => !v3 || !k.relevance || k.relevance === "direct").reduce((s, k) => s + (k.impressions || 0), 0)
   const demand = v3 || (i.score_parts || []).find(p => p.label === "Zoekvraag")
   if (!demand || demand.value === undefined) issues.push("Dit voorstel is gemaakt met een oudere rekenregel: de zoekvraag in de score is niet terug te voeren op de zoekwoordtabel. Het wordt bij de volgende scan opnieuw opgebouwd.")
   else if (demand.value !== kwTotal) issues.push(`De zoekvraag in de score (${demand.value.toLocaleString("nl-NL")} vertoningen) wijkt af van de zoekwoordtabel (${kwTotal.toLocaleString("nl-NL")}).`)

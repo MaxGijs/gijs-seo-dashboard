@@ -60,7 +60,7 @@ export function rescoreDemand(base: Pick<MergeFields, "score" | "score_parts">, 
   const parts = base.score_parts.map(p => ({ ...p }))
   const i = parts.findIndex(p => p.label === "Zoekvraag (gemeten)")
   if (i < 0) return { score: base.score || 0, parts }   // oud model: wordt bij de volgende scan opnieuw opgebouwd
-  const direct = keywords.filter(k => k.relevance !== "indirect")
+  const direct = keywords.filter(k => !k.relevance || k.relevance === "direct")
   const demand = direct.reduce((s, k) => s + (k.impressions || 0), 0)
   const indirect = keywords.filter(k => k.relevance === "indirect").reduce((s, k) => s + (k.impressions || 0), 0)
   const old = parts[i].points
@@ -77,7 +77,7 @@ const words = (t: string) => new Set(t.toLowerCase().normalize("NFD").replace(/[
 // na salderen" zijn verwant maar beantwoorden een andere vraag en blijven dus apart. Alleen direct relevante
 // zoekwoorden tellen als overlap (indirecte zijn context).
 const qOf = (i: Lite) => i.insight?.question || i.title
-const directQ = (i: Lite) => new Set((i.keywords || []).filter(k => k.relevance !== "indirect").map(k => k.query.toLowerCase()))
+const directQ = (i: Lite) => new Set((i.keywords || []).filter(k => !k.relevance || k.relevance === "direct").map(k => k.query.toLowerCase()))
 export function similarity(a: Lite, b: Lite): string | null {
   if (a.id === b.id) return null
   const m = sameMainQuestion({ title: qOf(a), subject: a.title }, { title: qOf(b), subject: b.title })

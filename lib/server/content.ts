@@ -23,7 +23,7 @@ import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/
 import { SCORE_MODEL } from "@/lib/content/model"
 import { prettySlug } from "@/lib/pages"
 import { freshnessDrafts, type NewsRef } from "@/lib/content/freshness"
-import { readPageFacts, refreshPageFacts } from "./freshness"
+import { readPageFacts, readSitePages, refreshPageFacts } from "./freshness"
 import { decayDrafts, mayExpire, type DecayPage } from "@/lib/content/refresh"
 export { buildIdea } from "@/lib/content/build"
 
@@ -196,7 +196,7 @@ export async function siteContext(): Promise<Ctx> {
     if (!data || data.length < 1000) break
   }
 
-  const { data: existing } = await sb.from("content_ideas").select("id, fingerprint, origin, status, service, sources, created_at, title, summary, why_now, feedback, impact, decision_note, regions, published_url, published_at, target_page, advice")
+  const { data: existing } = await sb.from("content_ideas").select("id, fingerprint, origin, status, service, sources, created_at, title, summary, why_now, feedback, impact, decision_note, regions, published_url, published_at, target_page, advice, insight, merged_into")
   const { data: reverted } = await sb.from("seo_lessons").select("key, source").in("source", ["content", "feedback"]).eq("status", "teruggedraaid")
   // Bevestigde voorstellen (uit één afwijzing) worden wel toegepast
   const { data: confirmedRows } = await sb.from("seo_lessons").select("key").not("confirmed_at", "is", null).eq("status", "actief")
@@ -207,13 +207,16 @@ export async function siteContext(): Promise<Ctx> {
   // Alleen toepassen wat vaker dan één keer voorkwam of bevestigd is
   const learned = onlyApplicable(learnFromFeedback((existing || []) as any[], ignoreFeedback), confirmed)
   const confirmedRejections = new Set([...confirmed].filter(k => k.startsWith("content|")).map(k => k.replace(/^content\|/, "")))
-  return { services, hasArticles, queries, prevQueries, capacity, places, existing: (existing || []) as Ctx["existing"], ignoreRejections, confirmedRejections, learned }
+  const sitePages = await readSitePages().catch(() => [])
+  return { services, hasArticles, queries, prevQueries, capacity, places, pages: sitePages, existing: (existing || []) as Ctx["existing"], ignoreRejections, confirmedRejections, learned }
 }
 
 // ── Scan ────────────────────────────────────────────────────────────────────
 
 export async function scanContent() {
   const sb = getSupabase()
+  // Eerst de site lezen (kopjes en tekst), zodat de overlapcontrole van alle kansen in deze scan de actuele inhoud gebruikt
+  const pageRefresh: Record<string, unknown> = await refreshPageFacts().catch((e: any) => ({ fout: e?.message || "pagina's lezen mislukt" }))
   const [{ items, status }, ctx] = await Promise.all([readSources(), siteContext()])
 
   // 1. Nieuws opslaan (bestaande berichten behouden hun koppeling)
@@ -306,8 +309,10 @@ export async function scanContent() {
       keywords: [], advice: (old.advice === "bijwerken" ? "bijwerken" : "nieuw"), targetPage: old.target_page, coveredBy: old.covered_by || null,
       titleOverride: old.title_options?.length ? old.title_options : [{ angle: old.angle || "neutraal", title: old.title }],
       format: old.format || undefined, assessment: a,
+      // Samengevoegde kans: de zoekwoorden van de samenvoeging opnieuw beoordelen, niet vervangen
+      ...((old as any).merge_backup ? { rerate: (old.keywords || []).map(k => ({ query: k.query, impressions: k.impressions, clicks: k.clicks, position: k.position })) } : {}),
     }
-    const b: any = buildIdea(draft, { ...ctx, existing: ctx.existing.filter(e => e.id !== old.id) })
+    const b: any = buildIdea(draft, { ...ctx, existing: ctx.existing.filter(e => e.id !== old.id && (e as any).merged_into !== old.id) })
     if ("issues" in b) continue
     const { error: upErr } = await sb.from("content_ideas").update({
       keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model, score_history: history,
@@ -422,7 +427,7 @@ export async function scanContent() {
   // 3b. Actualiteitscontrole: noemt de eigen site regels of bedragen waar recent nieuws over is?
   let actueel: Record<string, unknown> = {}
   try {
-    actueel = await refreshPageFacts()
+    actueel = pageRefresh
     const facts = await readPageFacts()
     const { data: upd } = await sb.from("content_news").select("url, title, summary, published_at, impact, source_id, publisher, source_kind").eq("relevant", true).gte("published_at", since)
     const news: NewsRef[] = (upd || []).map(n => ({ ...n, reliability: n.source_kind === "web" ? reliabilityOf(n.url) : (SOURCES.find(x => x.id === n.source_id)?.reliability || "nieuws") }))
