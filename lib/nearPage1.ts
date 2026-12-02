@@ -4,6 +4,7 @@
 // vanzelf een taak worden. Zoekwoorden over hetzelfde onderwerp in dezelfde plaats (bv.
 // "spouwmuurisolatie borne" en "isolatie borne") horen bij één aanpak: één kaart, één pagina.
 
+import { canonicalQueries, mergeRows } from "./queryNorm"
 import type { GscRow } from "./types"
 import { isBrandQuery } from "./signals"
 import { placeIn, prettyPlace } from "./intent"
@@ -44,7 +45,10 @@ export function topicLabel(t: string) {
   return t === "isolatie" ? "Isolatie" : t === "verduurzamen" ? "Verduurzamen" : serviceLabel(t)
 }
 
-export function nearPage1(keywords: GscRow[], prevKeywords: GscRow[], regions: Set<string>): NearRow[] {
+export function nearPage1(keywords0: GscRow[], prevKeywords0: GscRow[], regions: Set<string>): NearRow[] {
+  // Varianten van hetzelfde zoekwoord (accenten, meervoud, los/aaneen) als één rij
+  const canon = canonicalQueries([...keywords0, ...prevKeywords0].map(r => ({ query: r.keys[0], impressions: r.impressions })), new Set())
+  const keywords = mergeRows(keywords0, canon), prevKeywords = mergeRows(prevKeywords0, canon)
   const prev = new Map(prevKeywords.map(k => [k.keys[0], k]))
   return keywords
     .filter(k => k.position > 10 && k.position <= 20 && k.impressions >= NEAR_MIN_IMPRESSIONS && !isBrandQuery(k.keys[0]))

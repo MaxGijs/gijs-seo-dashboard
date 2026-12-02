@@ -169,7 +169,7 @@ function PanelContent({ task, onClose, intent }: { task: Task; onClose: () => vo
     const r = ga4Pages.find(x => x.path === page)
     if (!r || !r.sessions) return `GA4: geen bezoek via ${page} als landingspagina in de laatste 28 dagen.`
     const f = 1 + Math.min(r.keyEvents, 20) / 20
-    return `GA4: ${num(r.sessions)} sessies en ${num(r.keyEvents)} conversies (aanvragen, energiescans) via ${page} in 28 dagen${r.keyEvents ? `; weegt ×${num(f, 2)} mee in de prioriteit` : ""}.`
+    return `GA4: ${num(r.sessions)} sessies en ${num(r.keyEvents)} energiescanaanvragen (lead_created, per sessie) via ${page} in 28 dagen${r.keyEvents ? `; weegt ×${num(f, 2)} mee in de prioriteit` : ""}.`
   })()
   // Wat leerden eerdere experimenten van dit type?
   const learned = (() => {
@@ -222,6 +222,7 @@ function PanelContent({ task, onClose, intent }: { task: Task; onClose: () => vo
         ) : !diag ? "Pagina en cijfers worden live gecontroleerd…" : raw.kind === "techniek" ? "Uit de pagina-audit (nachtelijke controle)" : raw.kind === "eigen" ? (raw.query ? "Geen rankende pagina gevonden" : "Eigen taak") : "Geen rankende pagina gevonden"}
         {dataUntil && raw.kind !== "techniek" && <> · laatste 28 dagen t/m {dateShort(rec?.signal.scope?.window?.endDate || dataUntil)}</>}
       </p>
+      {raw.variants && raw.variants.length > 1 && <p className="field-hint" style={{ margin: "4px 0 0" }}>Samen geteld als één zoekwoord: {raw.variants.map(v => `"${v}"`).join(", ")}</p>}
     </header>
   )
 

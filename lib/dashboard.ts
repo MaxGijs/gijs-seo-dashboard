@@ -89,8 +89,9 @@ export interface DataNote {
 
 export interface LeadEvent { name: string; count: number; sessions: number; isKey: boolean }
 export interface Measurement {
-  status: "ok" | "controleren" | "geen-event" | "fout"
-  used: string[]           // events die als energiescanaanvraag tellen
+  status: "ok" | "controleren" | "geen-event" | "fout"   // ok = definitief (lead_created als key event); anders voorlopig of geen
+  used: string[]           // events die (voorlopig) als energiescanaanvraag geteld worden; definitief alleen bij status "ok"
+  micro?: { name: string; count: number; sessions: number } | null   // phone_clicked (90 dagen)
   events: LeadEvent[]      // alle formulier-/aanvraag-achtige events in GA4 (laatste 90 dagen)
   note: string
   advice: string
@@ -146,7 +147,34 @@ export const TREND_MIN_IMPRESSIONS = 10
 
 // Events die als energiescanaanvraag kunnen gelden. Per sessie geteld: een aanvraag die
 // meerdere van deze events afvuurt, telt één keer. Gewone contactformulieren tellen niet mee.
-export const LEAD_EVENTS = ["energy_scan_request_submitted", "energyscan_requested", "energyscan_requeted", "energy_scan_requested", "lead_created"]
+// Conversies in GA4 (afspraak):
+// - lead_created: de officiële energiescanaanvraag (primaire conversie). Eén sessie telt hooguit één keer.
+// - phone_clicked: microconversie (iemand klikt op het telefoonnummer), apart getoond, telt niet als aanvraag.
+// - energy_scan_requested e.d.: alleen tijdelijk voor controle en diagnose, nooit als aanvraag.
+// - woningscan_completed: geen conversie (iemand rondt de online woningscan af, zonder aanvraag).
+export const PRIMARY_LEAD = "lead_created"
+export const MICRO_EVENTS = ["phone_clicked"]
+export const DIAGNOSTIC_EVENTS = ["energy_scan_requested", "energy_scan_request_submitted", "energyscan_requested", "energyscan_requeted"]
+export const NOT_CONVERSION = ["woningscan_completed"]
+// Alle events die met aanvragen te maken hebben (voor de controle); alleen PRIMARY_LEAD telt als aanvraag
+export const LEAD_EVENTS = [PRIMARY_LEAD, ...DIAGNOSTIC_EVENTS]
+
+// Eén vaste formulering per meetstatus, gebruikt op Dashboard, Datastatus, Experimenten en contentmetingen
+export const MEASUREMENT_STATE: Record<Measurement["status"], { label: string; short: string; final: boolean }> = {
+  ok: { label: "Definitief: lead_created (key event)", short: "definitief", final: true },
+  controleren: { label: "Mogelijke aanvragen — meting wordt gecontroleerd", short: "voorlopig", final: false },
+  "geen-event": { label: "Nog niet gemeten: lead_created komt niet binnen", short: "niet gemeten", final: false },
+  fout: { label: "Meting niet beschikbaar", short: "niet beschikbaar", final: false },
+}
+
+// Welke rol een GA4-event heeft in de telling
+export function eventRole(name: string, status: Measurement["status"]): string {
+  if (name === PRIMARY_LEAD) return status === "ok" ? "Ja (primaire conversie)" : "Voorlopig (nog in controle)"
+  if (MICRO_EVENTS.includes(name)) return "Nee (microconversie)"
+  if (DIAGNOSTIC_EVENTS.includes(name)) return "Nee (alleen controle en diagnose)"
+  if (NOT_CONVERSION.includes(name)) return "Nee (geen conversie)"
+  return "Nee"
+}
 export const FORM_EVENT_RE = /(lead|scan|aanvra|request|form|contact|submit|offerte|conversion|subsidie)/i
 
 export function delta(m: Metric): number | null {

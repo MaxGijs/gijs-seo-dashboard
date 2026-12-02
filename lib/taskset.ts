@@ -1,5 +1,6 @@
 // Van ruwe data naar de takenlijst. Gedeeld door het dashboard (browser) en de Claude-koppeling
 // (server), zodat beide precies dezelfde taken, prioriteiten en kolommen zien.
+import { canonicalQueries, mergeRows } from "./queryNorm"
 import type { AdviceRecord, DataCheck, Experiment, GscRow, Signal, Streak, Task } from "./types"
 import type { PageRow } from "./pages"
 import type { Lesson } from "./learning"
@@ -30,7 +31,21 @@ export function signalsFrom(d: TaskInputs, ctrModel: CtrModel): Signal[] {
   const feedback = feedbackAll.filter(f => (counts.get(groupKey(f)) || 0) >= PREFERENCE_MIN || confirmed.has(groupKey(f)))
   // Zelf op de takenlijst gezette zoekwoorden (SEO-kansen › Bijna op pagina 1) blijven actuele kaarten
   const pinned = d.records.filter(r => r.advice_key.startsWith("kans:") && !["afgewezen", "onvoldoende_bewijs"].includes(r.status)).map(r => r.advice_key)
-  return buildSignals({ keywords: d.keywords, prevKeywords: d.prevKeywords, pages: d.pages, streaks: d.streaks, inventory: d.inventory, ga4Pages: d.ga4Pages || undefined, feedback, lessons: d.lessons, checks: d.checks, tries: [...toTries(d.experiments), ...(d.contentTries || [])], pinned, pinnedRows: d.longKeywords }, ctrModel)
+  // Zoekwoorden normaliseren: varianten (accenten, hoofdletters, meervoud, los/aaneen) worden één zoekwoord.
+  // De vaste schrijfwijze is die waar al een beslissing op staat, zodat statussen en historie blijven kloppen.
+  const decided = new Set(d.records.map(r => r.advice_key.replace(/^[a-z-]+:/, "")))
+  const canon = canonicalQueries([...d.keywords, ...d.prevKeywords, ...(d.longKeywords || [])].map(r => ({ query: r.keys[0], impressions: r.impressions })), decided)
+  const merge = (rows: GscRow[]) => mergeRows(rows, canon)
+  const streaks: Streak[] = []
+  for (const st of d.streaks) {
+    const c = canon.get(st.query)?.canonical || st.query
+    const cur = streaks.find(x => x.query === c)
+    if (!cur) streaks.push({ ...st, query: c })
+    else if (st.impressions > cur.impressions) Object.assign(cur, { ...st, query: c })
+  }
+  const signals = buildSignals({ keywords: merge(d.keywords), prevKeywords: merge(d.prevKeywords), pages: d.pages, streaks, inventory: d.inventory, ga4Pages: d.ga4Pages || undefined, feedback, lessons: d.lessons, checks: d.checks, tries: [...toTries(d.experiments), ...(d.contentTries || [])], pinned, pinnedRows: d.longKeywords ? merge(d.longKeywords) : undefined }, ctrModel)
+  // Varianten tonen bij het advies
+  return signals.map(sg => { const v = sg.query ? canon.get(sg.query)?.variants : undefined; return v && v.length > 1 ? { ...sg, variants: v } : sg })
 }
 
 export function sortByPriority(a: Task, b: Task) {

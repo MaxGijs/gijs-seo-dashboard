@@ -26,13 +26,19 @@ export function CustomerInsight({ idea, score }: { idea: ContentIdea; score: num
       <tbody>
         <tr><th scope="row">Klantvraag</th><td><b>{ins.question}</b><div style={{ marginTop: 4 }}><span className={`badge tone-${KIND_TONE[ins.kind] || "neutral"}`}>{CATEGORY_META[ins.kind]?.label || ins.kind}</span></div></td></tr>
         <tr><th scope="row">Waarom relevant</th><td>{ins.why}</td></tr>
+        {ins.gate && <tr><th scope="row">Relevantiecontrole</th><td>
+          <b>{ins.gate.passed ? "Geslaagd" : "Niet geslaagd"}</b>
+          <ul className="gate-list">{ins.gate.checks.map(c => <li key={c.id} className={c.ok ? "is-ok" : "is-fail"}><span aria-hidden>{c.ok ? "✓" : "✗"}</span> <b>{c.label}:</b> {c.why}</li>)}</ul>
+        </td></tr>}
         <tr><th scope="row">Onderbouwing</th><td>
           {ins.evidence.length ? <ul className="insight-list">{ins.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul> : "—"}
-          <p className="field-hint" style={{ marginTop: 4 }}>
-            Gemeten zoekvraag: <b>{ins.demandDirect ? `${num(ins.demandDirect)} vertoningen` : "geen"}</b>
-            {ins.demandIndirect ? <> · context (telt niet mee): {num(ins.demandIndirect)}</> : null}
-            {" · "}{share}% van de zoekvraagpunten is gemeten{share < 100 ? ", de rest is beredeneerd" : ""}.
-          </p>
+          <div className="score-basis">
+            {ins.mainQuery && <p style={{ margin: 0 }}>Hoofdzoekvraag: <b>&ldquo;{ins.mainQuery.query}&rdquo;</b> <span className="subtle">({num(ins.mainQuery.impressions)} vertoningen)</span></p>}
+            {ins.variants && ins.variants.length > 0 && <p style={{ margin: "2px 0 0" }}>Varianten met dezelfde intentie: {ins.variants.slice(0, 6).map(v => `"${v}"`).join(", ")}{ins.variants.length > 6 ? ` en ${ins.variants.length - 6} meer` : ""}</p>}
+            <p style={{ margin: "2px 0 0" }}>Directe zoekvraag (telt mee): <b>{ins.demandDirect ? `${num(ins.demandDirect)} vertoningen` : "geen"}</b>{ins.demandIndirect ? <> · verwant (telt niet mee): {num(ins.demandIndirect)}</> : null}</p>
+            {ins.basisShare ? <p className="field-hint" style={{ margin: "2px 0 0" }}>De score rust voor {ins.basisShare.gemeten}% op gemeten data, {ins.basisShare.afgeleid}% op afleiding en {ins.basisShare.aangenomen}% op aannames.</p>
+              : <p className="field-hint" style={{ margin: "2px 0 0" }}>{share}% van de zoekvraagpunten is gemeten{share < 100 ? ", de rest is beredeneerd" : ""}.</p>}
+          </div>
         </td></tr>
         <tr><th scope="row">Aansluiting op Gijs</th><td>{ins.fit}</td></tr>
         {ins.relevance && <tr><th scope="row">Relevantie van de vraag</th><td>{ins.relevance.points >= 55 ? "Hoog" : ins.relevance.points >= 35 ? "Middel" : "Laag"} <span className="subtle">({ins.relevance.points} van {ins.relevance.max}: klantprobleem, aansluiting, zoekvraag en kans op een aanvraag)</span></td></tr>}
@@ -77,12 +83,12 @@ function OverlapEvidence({ ov }: { ov: OverlapCheck }) {
   )
 }
 
-// Zoekwoorden: direct relevant (telt mee), indirect relevant (context) en niet relevant (met reden)
+// Zoekwoorden: direct relevant (telt mee) en verwant (alleen context). Niet-relevante worden niet getoond.
 export function KeywordRelevance({ keywords }: { keywords: KeywordRef[] }) {
   const rated = keywords.some(k => k.relevance)
   const direct = rated ? keywords.filter(k => !k.relevance || k.relevance === "direct") : keywords
   const indirect = rated ? keywords.filter(k => k.relevance === "indirect") : []
-  const niet = rated ? keywords.filter(k => k.relevance === "niet") : []
+
   const total = (l: KeywordRef[]) => l.reduce((s, k) => s + k.impressions, 0)
   const table = (rows: KeywordRef[], label: string) => (
     <div className="kw-scroll">
@@ -99,16 +105,11 @@ export function KeywordRelevance({ keywords }: { keywords: KeywordRef[] }) {
       {direct.length > 0 ? table(direct, "Totaal") : <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Geen zoekwoorden in Search Console die precies over deze klantvraag gaan. Dat telt als 0 punten voor gemeten zoekvraag; het bereik is onzeker.</p>}
       {indirect.length > 0 && (
         <details style={{ marginTop: 10 }}>
-          <summary className="field-label" style={{ cursor: "pointer" }}>Indirect relevante zoekwoorden ({indirect.length}, {num(total(indirect))} vertoningen) <span className="subtle">: alleen context, tellen niet mee</span></summary>
+          <summary className="field-label" style={{ cursor: "pointer" }}>Verwante zoekwoorden ({indirect.length}, {num(total(indirect))} vertoningen) <span className="subtle">: alleen context, tellen niet mee</span></summary>
           {table(indirect, "Totaal indirect")}
         </details>
       )}
-      {niet.length > 0 && (
-        <details style={{ marginTop: 10 }}>
-          <summary className="field-label" style={{ cursor: "pointer" }}>Niet relevant ({niet.length}) <span className="subtle">: lijken erop, maar andere dienst, plaats of zoekintentie</span></summary>
-          {table(niet, "Totaal niet relevant")}
-        </details>
-      )}
+
     </>
   )
 }

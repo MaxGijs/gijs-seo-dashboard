@@ -10,7 +10,7 @@ import { openRefreshes } from "@/lib/content/refresh"
 import { useMeasureUpdates } from "@/lib/measureUpdates"
 import {
   type Compare, type DashboardData, type DashboardQuery, type KeywordItem, type Metric, type PresetPeriod, type TrendItem, type TrendSet,
-  COMPARE_LABEL, delta, deltaPct, PERIOD_LABEL, queryString, TREND_MIN_IMPRESSIONS,
+  COMPARE_LABEL, delta, eventRole, MEASUREMENT_STATE, deltaPct, PERIOD_LABEL, queryString, TREND_MIN_IMPRESSIONS,
 } from "@/lib/dashboard"
 import { SERVICE_TERMS } from "@/lib/content/model"
 import { LAUNCH_DATES, prettySlug } from "@/lib/pages"
@@ -140,7 +140,7 @@ export default function DashboardView() {
               value={data?.cards.sessions.value != null ? num(data.cards.sessions.value) : "—"}
               delta={data && <DeltaLine m={data.cards.sessions} compareLabel={compareLabel} />}
               foot={data?.errors.ga4 ? "GA4 niet bereikbaar" : data?.cards.users.value != null ? `${num(data.cards.users.value)} bezoekers, ${num(data.cards.pageviews.value)} paginaweergaven` : undefined} />
-            <Kpi id="requests" label="Energiescanaanvragen" loading={!data} onOpen={setOpen}
+            <Kpi id="requests" label={!data || data.measurement.status === "ok" ? "Energiescanaanvragen" : "Mogelijke aanvragen"} hint={data && data.measurement.status !== "ok" && data.cards.requests.value !== null ? "voorlopig" : undefined} loading={!data} onOpen={setOpen}
               value={data?.cards.requests.value != null ? num(data.cards.requests.value) : "—"}
               delta={data && (data.cards.requests.value === null ? <span className="dash-delta is-warn"><AlertTriangle aria-hidden />{data.measurement.status === "geen-event" ? "Nog niet gemeten" : "Meting niet beschikbaar"}</span> : <DeltaLine m={data.cards.requests} compareLabel={compareLabel} />)}
               foot={data ? requestFoot(data) : undefined} warn={!!data && data.measurement.status !== "ok"} />
@@ -322,7 +322,7 @@ function DeepLinks() {
 
 function requestFoot(d: DashboardData): string {
   if (d.measurement.status === "ok") return d.cards.sessions.value ? `Conversie ${pct((d.cards.requests.value || 0) / d.cards.sessions.value, 2)}` : "Per sessie geteld"
-  if (d.measurement.status === "controleren") return "Meting controleren"
+  if (d.measurement.status === "controleren") return `Meting wordt gecontroleerd (${d.measurement.used.join(", ")}); telt niet mee in conclusies`
   return "Bekijk hoe je dit meet"
 }
 
@@ -832,14 +832,15 @@ function MetricPanel({ id, data, compareLabel, onClose }: { id: CardId; data: Da
           {id === "requests" && (
             <>
               <section className="psec">
-                <Alert tone={data.measurement.status === "ok" ? "info" : "warning"} title={data.measurement.status === "ok" ? "Meting in orde" : data.measurement.status === "geen-event" ? "Nog niet gemeten" : "Meting controleren"}>{data.measurement.note}</Alert>
+                <Alert tone={data.measurement.status === "ok" ? "info" : "warning"} title={MEASUREMENT_STATE[data.measurement.status].label}>{data.measurement.note}</Alert>
+                {data.measurement.micro && <p className="field-hint" style={{ marginTop: 8 }}>Microconversie {data.measurement.micro.name}: {num(data.measurement.micro.count)} keer in {num(data.measurement.micro.sessions)} sessies (90 dagen). Telt niet als energiescanaanvraag.</p>}
                 <p className="dash-advice" style={{ marginTop: 10 }}><b>{data.measurement.status === "ok" ? "Tip:" : "Zo los je dit op:"}</b> {data.measurement.advice}</p>
               </section>
               {data.measurement.events.length > 0 && (
                 <section className="psec">
                   <h3 className="psec-title">Aanvraag- en formulier-events in GA4 (90 dagen)</h3>
                   <div className="table-wrap"><table className="table"><thead><tr><th>Event</th><th className="num">Aantal</th><th className="num">Sessies</th><th>Telt mee</th></tr></thead><tbody>
-                    {data.measurement.events.map(e => <tr key={e.name}><td><code>{e.name}</code>{e.isKey && <small className="subtle"> · key event</small>}</td><td className="num">{num(e.count)}</td><td className="num">{num(e.sessions)}</td><td>{data.measurement.used.includes(e.name) ? "Ja" : "Nee"}</td></tr>)}
+                    {data.measurement.events.map(e => <tr key={e.name}><td><code>{e.name}</code>{e.isKey && <small className="subtle"> · key event</small>}</td><td className="num">{num(e.count)}</td><td className="num">{num(e.sessions)}</td><td>{eventRole(e.name, data.measurement.status)}</td></tr>)}
                   </tbody></table></div>
                   <p className="field-hint">Telt mee: per sessie geteld, dus een aanvraag die meerdere events afvuurt telt één keer. Gewone contactformulieren tellen niet mee.</p>
                 </section>

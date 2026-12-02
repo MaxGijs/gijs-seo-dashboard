@@ -112,7 +112,7 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
           {!loading && <p className="kpi-note">Gewogen naar vertoningen. Stijgt vaak als je op méér zoekwoorden verschijnt.</p>}
         </div>
         <div className="card kpi">
-          <p className="kpi-label">Conversies (GA4)</p>
+          <p className="kpi-label">{data?.ga4 && !data.ga4.leadFinal ? "Mogelijke aanvragen (voorlopig)" : "Energiescanaanvragen (GA4)"}</p>
           {loading ? <div className="kpi-value"><Skeleton height={32} width={80} /></div> : data?.ga4Error ? (
             <>
               <p className="kpi-value subtle">—</p>
@@ -126,7 +126,7 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
             <>
               <div className="kpi-value">{num(data?.ga4?.keyEvents ?? 0)}</div>
               <DeltaText cur={data?.ga4?.keyEvents ?? null} prev={data?.ga4Prev?.keyEvents ?? null} />
-              <p className="kpi-note">{num(data?.ga4?.sessions ?? 0)} sessies, alle kanalen</p>
+              <p className="kpi-note">{num(data?.ga4?.sessions ?? 0)} sessies, alle kanalen. Alleen lead_created, één per sessie{data?.ga4 && !data.ga4.leadFinal ? "; meting wordt gecontroleerd (lead_created is nog geen key event)" : ""}.</p>
             </>
           )}
         </div>

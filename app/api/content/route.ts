@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { reviewCounts } from "@/lib/counts"
 import { getSupabase, requireUser, supabaseConfigured } from "@/lib/server/guard"
 import { buildIdea, siteContext, sourceOverview } from "@/lib/server/content"
 import { impactOf, PROVINCES, regionsIn, RELIABILITY_META, reliabilityOf, servicesIn, SCAN_SERVICE } from "@/lib/content/model"
@@ -12,8 +13,10 @@ export async function GET(req: Request) {
   if (!supabaseConfigured()) return NextResponse.json({ error: "Opslag niet geconfigureerd" }, { status: 500 })
   const sb = getSupabase()
   if (new URL(req.url).searchParams.get("count")) {
-    const { count } = await sb.from("content_ideas").select("id", { count: "exact", head: true }).eq("status", "nieuw")
-    return NextResponse.json({ nieuw: count ?? 0 })
+    // Zelfde definitie als reviewCounts (lib/counts.ts): status "nieuw", hoge prioriteit apart
+    const { data } = await sb.from("content_ideas").select("status, priority").eq("status", "nieuw").limit(1000)
+    const c = reviewCounts([], data || [])
+    return NextResponse.json({ nieuw: c.content, hoog: c.contentHigh, at: new Date().toISOString() })
   }
   const [ideas, capacity, scan, services, news] = await Promise.all([
     sb.from("content_ideas").select("*").order("score", { ascending: false }).limit(1000),

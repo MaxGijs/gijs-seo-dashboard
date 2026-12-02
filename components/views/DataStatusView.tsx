@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import type { DashboardData } from "@/lib/dashboard"
+import { MEASUREMENT_STATE, type DashboardData } from "@/lib/dashboard"
+import { SITEMAP_DIFF } from "@/lib/counts"
 import { CheckCircle2, Database, RefreshCw, XCircle } from "lucide-react"
 import { Alert, Badge, PageHeader, Skeleton, type StatusTone } from "@/components/ui"
 import { dateShort, num } from "@/lib/format"
@@ -57,7 +58,7 @@ function summary(job: string, d: any): string {
   if (!d) return ""
   switch (job) {
     case "gsc-snapshot": return `${dateShort(d.snapshotDate)}: ${num(d.keywords)} zoekwoorden, ${num(d.pages)} pagina's`
-    case "inventaris": return `${num(d.sitemap)} in sitemap, ${num(d.totaal)} totaal, ${num(d.buitenSitemap)} buiten sitemap`
+    case "inventaris": return `Bij deze run: ${num(d.sitemap)} in sitemap, ${num(d.totaal)} totaal, ${num(d.buitenSitemap)} buiten sitemap`
     case "http-controle": return `${num(d.gecontroleerd)} gecontroleerd, ${num(d.fouten)} fouten, ${num(d.doorverwijzingen)} doorverwijzingen${d.resterend ? `, ${num(d.resterend)} resterend` : ""}`
     case "indexering": return `${num(d.gecontroleerd)} gecontroleerd${d.mislukt ? `, ${num(d.mislukt)} mislukt` : ""}${d.resterend !== null && d.resterend !== undefined ? `, ${num(d.resterend)} nog te doen` : ""}${d.quotum ? " · dagquotum bereikt" : ""}`
     case "experimenten": return `${num(d.checked)} bekeken, ${num(d.measured)} metingen, ${num(d.finalized)} afgerond`
@@ -72,12 +73,15 @@ function summary(job: string, d: any): string {
 export default function DataStatusView() {
   const [data, setData] = useState<Status | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [ga4, setGa4] = useState<{ ok: boolean; code?: string; serviceAccount?: string | null; sessions?: number; keyEvents?: number } | null>(null)
+  const [ga4, setGa4] = useState<{ ok: boolean; code?: string; serviceAccount?: string | null; sessions?: number } | null>(null)
   const [loading, setLoading] = useState(true)
+  // Zelfde bron en periode als het dashboard (28 dagen): aanvragen, sessies en meetstatus komen hier vandaan
+  const [dash, setDash] = useState<DashboardData | null>(null)
 
   const load = useCallback(() => {
     setLoading(true)
     setError(null)
+    fetch("/api/dashboard?period=28&compare=prev", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(setDash).catch(() => setDash(null))
     Promise.all([
       fetch("/api/datastatus", { cache: "no-store" }).then(async r => { const b = await r.json(); if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`); return b }),
       fetch("/api/ga4?days=28", { cache: "no-store" }).then(async r => {
@@ -85,10 +89,10 @@ export default function DataStatusView() {
         if (!r.ok) return { ok: false, ...b }
         const rows: any[] = b.rows || []
         const sum = (i: number) => rows.reduce((s, x) => s + Number(x.metricValues?.[i]?.value || 0), 0)
-        return { ok: true, sessions: sum(0), keyEvents: sum(1) }
+        return { ok: true, sessions: sum(0) }
       }).catch(() => ({ ok: false, code: "error" })),
     ])
-      .then(([s, g]) => { setData(s); setGa4({ ok: g.ok, code: (g as any).code, serviceAccount: (g as any).serviceAccount, sessions: (g as any).sessions, keyEvents: (g as any).keyEvents }) })
+      .then(([s, g]) => { setData(s); setGa4({ ok: g.ok, code: (g as any).code, serviceAccount: (g as any).serviceAccount, sessions: (g as any).sessions }) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [])
@@ -134,7 +138,7 @@ export default function DataStatusView() {
         {data && data.jobs.some(j => !j.last && j.dataAt) && <p className="field-hint" style={{ padding: "0 20px 16px" }}>Het logboek bestaat sinds 16 november. Voor taken zonder logregel is het laatste moment afgeleid uit de opgeslagen data; vanaf de volgende nachtelijke run staat hier het echte resultaat.</p>}
       </section>
 
-      <DataQuality />
+      <DataQuality d={dash} />
 
       <div className="ds-grid">
         <section className="card card-pad" aria-labelledby="ds-gsc">
@@ -165,19 +169,27 @@ export default function DataStatusView() {
               <div><dt>Laatste inventaris / inspectie</dt><dd>{time(inv.lastSync)} / {time(inv.lastInspect)}</dd></div>
             </dl>
           ) : <Skeleton height={160} />}
+          {inv && <p className="field-hint">Bron: pagina-inventaris in de database, peildatum {time(inv.lastSync)}. Dezelfde telling als Dashboard, Siteadvies, Pagina-audit en SEO-kansen. Foutcodes = URL&apos;s in de sitemap met HTTP-status 400 of hoger bij de laatste controle. {SITEMAP_DIFF} De regel bij Synchronisaties toont de stand bij die run.</p>}
         </section>
 
         <section className="card card-pad" aria-labelledby="ds-ga4">
           <h2 className="card-title" id="ds-ga4"><Database aria-hidden />Google Analytics 4</h2>
           {!ga4 ? <Skeleton height={60} /> : ga4.ok ? (
-            ga4.keyEvents ? (
-              <p className="ds-ok"><CheckCircle2 aria-hidden />Gekoppeld: {num(ga4.keyEvents)} conversies bij {num(ga4.sessions || 0)} sessies (28 dagen). Conversies per pagina wegen mee in de prioriteit.</p>
-            ) : (
-              <>
-                <p className="ds-bad" style={{ color: "var(--warning)" }}><XCircle aria-hidden />Gekoppeld, maar 0 conversies bij {num(ga4.sessions || 0)} sessies (28 dagen)</p>
-                <p className="field-hint">De verbinding werkt, maar er zijn nog geen key events. Markeer in GA4 (Beheer → Gebeurtenissen) de gebeurtenissen voor energiescan, adviesgesprek en aanvraag als <b>key event</b>. Tot die tijd wegen conversies niet mee en is de commerciële waarde in contentkansen een aanname.</p>
-              </>
-            )
+            !dash ? <Skeleton height={60} /> : (() => {
+              const m = dash.measurement, st = MEASUREMENT_STATE[m.status], req = dash.cards.requests.value
+              return (
+                <>
+                  <dl className="ds-list">
+                    <div><dt>Sessies</dt><dd>{dash.cards.sessions.value === null ? "—" : num(dash.cards.sessions.value)}</dd></div>
+                    <div><dt>{st.final ? "Energiescanaanvragen" : "Mogelijke aanvragen"}</dt><dd>{req === null ? "—" : num(req)} <Badge tone={st.final ? "success" : "warning"}>{st.short}</Badge></dd></div>
+                    {m.micro && <div><dt>Telefoonklikken (microconversie)</dt><dd>{num(m.micro.count)} <span className="muted">(90 dagen)</span></dd></div>}
+                  </dl>
+                  <p className={st.final ? "ds-ok" : "ds-bad"} style={st.final ? undefined : { color: "var(--warning)" }}>{st.final ? <CheckCircle2 aria-hidden /> : <XCircle aria-hidden />}{st.label}</p>
+                  <p className="field-hint">{m.note} {st.final ? "" : m.advice}</p>
+                  <p className="field-hint">Bron: GA4 via het dashboard, {dateShort(dash.range.start)} t/m {dateShort(dash.range.end)} (28 dagen). Hetzelfde getal als op het dashboard. Alleen lead_created telt als aanvraag (één per sessie); phone_clicked is een microconversie, energy_scan_requested alleen controle, woningscan_completed geen conversie.{st.final ? "" : " Zolang de meting niet definitief is, tellen aanvragen niet mee in conclusies, voorspellingen of geleerde lessen."}</p>
+                </>
+              )
+            })()
           ) : (
             <>
               <p className="ds-bad"><XCircle aria-hidden />{ga4.code === "permission" ? "Geen leesrechten" : ga4.code === "config" ? "Niet geconfigureerd" : "Niet bereikbaar"}</p>
@@ -217,9 +229,7 @@ export default function DataStatusView() {
 
 // Wat nog niet betrouwbaar wordt gemeten (stond eerder op het dashboard). Zelfde gegevens als het
 // dashboard met de standaardperiode van 28 dagen.
-function DataQuality() {
-  const [d, setD] = useState<DashboardData | null>(null)
-  useEffect(() => { fetch("/api/dashboard?period=28&compare=prev", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(setD).catch(() => setD(null)) }, [])
+function DataQuality({ d }: { d: DashboardData | null }) {
   if (!d) return null
   const items = [
     ...d.warnings.map(w => ({ key: w.id, tone: w.severity, title: w.what, text: w.effect, advice: w.action })),

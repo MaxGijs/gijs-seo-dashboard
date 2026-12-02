@@ -1,3 +1,4 @@
+import { isSitemapError } from "./counts"
 import type { DataCheck, Evidence, GscRow, Level, Priority, Signal, SignalKind, Streak } from "./types"
 import { buildCtrModel, clicksAt, gainFromMove, type CtrModel } from "./ctr"
 import { num, pos, pct } from "./format"
@@ -116,7 +117,8 @@ export const EFFORT_RISK: Record<SignalKind, { effort: Level; risk: Level }> = {
 const EFFORT_FACTOR: Record<Level, number> = { laag: 1, middel: 0.85, hoog: 0.7 }
 const RISK_FACTOR: Record<Level, number> = { laag: 1, middel: 0.9, hoog: 0.75 }
 
-// Conversies via de pagina: een pagina die aanvragen of energiescans oplevert, weegt zwaarder (max ×2)
+// Aanvragen via de pagina: een pagina die definitieve energiescanaanvragen (lead_created als key event, één per
+// sessie) oplevert, weegt zwaarder (max ×2). Voorlopige aanvragen staan in keyEvents als 0 en wegen niet mee.
 export function conversionFactor(c?: { keyEvents: number } | null) {
   if (!c) return 1
   return 1 + Math.min(c.keyEvents, 20) / 20
@@ -354,7 +356,7 @@ export function buildSignals(input: SignalInput, ctrModel?: CtrModel): Signal[] 
   // Technische blokkades uit de pagina-audit: gegroepeerd, en altijd boven inhoudelijke kansen
   const techDrafts: Draft[] = []
   if (input.inventory?.length) {
-    const errors = input.inventory.filter(r => r.in_sitemap && r.http_status && r.http_status >= 400)
+    const errors = input.inventory.filter(isSitemapError)   // centrale definitie (lib/counts.ts)
     if (errors.length) {
       const sameName = errors.filter(r => r.page_type === "plaats" && r.plaats === r.gemeente).length
       techDrafts.push({

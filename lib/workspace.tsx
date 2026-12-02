@@ -35,8 +35,8 @@ export interface AnalyticsData {
   keywords: GscRow[]
   prevKeywords: GscRow[]
   pages: GscRow[]
-  ga4: { sessions: number; keyEvents: number } | null
-  ga4Prev: { sessions: number; keyEvents: number } | null
+  ga4: { sessions: number; keyEvents: number; leadFinal: boolean } | null   // keyEvents = aanvragen via lead_created (per sessie)
+  ga4Prev: { sessions: number; keyEvents: number; leadFinal: boolean } | null
   ga4Error: { code: string; message: string; serviceAccount?: string | null } | null
   range: { startDate: string; endDate: string } | null
 }
@@ -46,6 +46,7 @@ function sumGa4(resp: any) {
   return {
     sessions: rows.reduce((s: number, r: any) => s + (parseFloat(r.metricValues?.[0]?.value) || 0), 0),
     keyEvents: rows.reduce((s: number, r: any) => s + (parseFloat(r.metricValues?.[1]?.value) || 0), 0),
+    leadFinal: !!resp?.leadFinal,
   }
 }
 

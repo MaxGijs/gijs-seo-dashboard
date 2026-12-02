@@ -1063,6 +1063,11 @@ img, svg { display: block; max-width: 100%; }
 .insight-table tbody td { font-weight: 400; }
 .insight-table tbody th { width: 30%; vertical-align: top; }
 .insight-list { margin: 0; padding-left: 18px; }
+.score-basis { margin-top: 6px; padding: 8px 10px; background: var(--grey-050); border-radius: 8px; font-size: var(--fs-sm); }
+.gate-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--fs-sm); }
+.gate-list .is-ok > span { color: var(--green-700, #2f7a4f); }
+.gate-list .is-fail { color: var(--text); }
+.gate-list .is-fail > span { color: var(--red-700, #b42318); font-weight: 700; }
 .overlap-match { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--grey-200, #ddd); }
 .overlap-quote { margin: 4px 0 0; padding: 6px 10px; background: var(--grey-100); border-radius: 6px; font-size: var(--fs-sm); color: var(--text-muted); font-style: italic; }
 .idea-question { display: block; font-size: var(--fs-sm); color: var(--text-muted); font-style: italic; margin-top: 2px; }

@@ -18,7 +18,7 @@ import {
   impactOf, isForHouseholds, jaccard, relevanceOf, regionsIn, reliabilityOf, SCAN_SERVICE, servicesIn, tokens,
 } from "@/lib/content/model"
 import { ageOf, buildIdea, type Ctx, dayMs, type Draft, newsDraft, type Place, seasonDrafts } from "@/lib/content/build"
-import { assessNews, type NewsAssessment } from "@/lib/content/customer"
+import { assessNews, conceptsIn, wrongSense, type NewsAssessment } from "@/lib/content/customer"
 import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/lib/content/questions"
 import { SCORE_MODEL } from "@/lib/content/model"
 import { normPage } from "@/lib/paths"
@@ -144,6 +144,9 @@ async function readSources() {
 export function judgeNews(title: string, summary: string, services: string[]) {
   const rel = relevanceOf(title, summary, services)
   if (!rel.relevant) return { relevant: false, services: rel.services, note: rel.reason, assessment: null as NewsAssessment | null }
+  // Betekenis: "isolatie" in een gevangenis is geen woningisolatie. Zonder onderwerp in de juiste betekenis: niet relevant.
+  const wrong = wrongSense(`${title} ${summary}`)
+  if (wrong.length && !conceptsIn(`${title} ${summary}`).length) return { relevant: false, services: rel.services, note: `Ander onderwerp: ${wrong.map(w => w.why).join("; ")}.`, assessment: null as NewsAssessment | null }
   const a = assessNews(title, summary)
   return { relevant: a.decision !== "afwijzen", services: rel.services, note: a.decision === "afwijzen" ? a.reasons[0] : `${rel.reason} ${a.reasons.join(" ")}`.trim(), assessment: a }
 }
@@ -343,6 +346,13 @@ export async function scanContent() {
       ...((old as any).merge_backup ? { rerate: (old.keywords || []).map(k => ({ query: k.query, impressions: k.impressions, clicks: k.clicks, position: k.position })) } : {}),
     }
     const b: any = buildIdea(draft, { ...ctx, existing: ctx.existing.filter(e => e.id !== old.id && (e as any).merged_into !== old.id) })
+    // Haalt de relevantiecontrole niet: archiveren met de reden (terug te zetten in de kans)
+    if ("issues" in b && b.gateFailed && !old.owner) {
+      await sb.from("content_ideas").update({ status: "verlopen", score_history: history, insight: { ...(old.insight || {}), gate: b.gateFailed }, decision_note: `Automatisch gearchiveerd: relevantiecontrole niet geslaagd. ${b.gateFailed.reason}` }).eq("id", old.id)
+      ctx.existing = ctx.existing.map(e => (e.id === old.id ? { ...e, status: "verlopen" } : e))
+      herberekendGearchiveerd++
+      continue
+    }
     if ("issues" in b) continue
     const fields = {
       keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model,
@@ -420,7 +430,11 @@ export async function scanContent() {
       if (host && host.status === "afgewezen") { nietOpnieuw.push(`${n.title} (${block!.why})`); continue }
     }
     const built = buildIdea(draft, ctx)
-    if ("issues" in built) { rejectedChecks.push(`${draft.subject}: ${(built as any).issues.join(" ")}`); continue }
+    if ("issues" in built) {
+      rejectedChecks.push(`${draft.subject}: ${(built as any).issues.join(" ")}`)
+      if ((built as any).gateFailed) await sb.from("content_news").update({ relevant: false, relevance_note: `Relevantiecontrole niet geslaagd. ${(built as any).gateFailed.reason}` }).eq("id", n.id)
+      continue
+    }
     const row = built
     if (!notMeasured([row]).length) continue
     const { data: ins, error } = await sb.from("content_ideas").upsert(row, { onConflict: "fingerprint", ignoreDuplicates: true }).select("id, fingerprint, origin, status, service, sources, created_at, title").maybeSingle()

@@ -17,6 +17,7 @@ import { PREFERENCE_MIN } from "@/lib/learning"
 import { coverageText, type Coverage } from "./coverage"
 import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, GENERIC_SUFFIX, isCustomerQuestion, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
 import { SCORE_MODEL, type Insight } from "./model"
+import { relevanceGate } from "./gate"
 import { ACTION_META, checkOverlap, LEVEL_LABEL, type SitePage } from "./overlap"
 
 export const dayMs = 86400000
@@ -337,6 +338,13 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   if (rn) notes.push(rn)
   const scanPart = scored.parts.find(p => p.label === "Kans op energiescanaanvraag")!
   const fitPart = scored.parts.find(p => p.label === "Aansluiting op Gijs")!
+  // Harde relevantiecontrole (nieuws en zoekvragen; niet bij eigen controles van de site of handmatige ideeën)
+  const ownCheck = d.fingerprint.startsWith("actueel:") || d.origin === "handmatig"
+  const srcItem = news ? d.sources.find(x => x.reliability !== "eigen-data") : null
+  const gate = ownCheck ? null : relevanceGate(
+    srcItem ? { title: srcItem.title, summary: d.summary } : { title: [question, ...kw.filter(k => k.relevance === "direct").slice(0, 5).map(k => k.query)].join(". "), summary: d.summary },
+    { title: d.titleOverride?.[0]?.title || question, question, kind, fit: fitPart.points },
+    { fromSearch: !srcItem })
   const demandPart = scored.parts.find(p => p.label === "Zoekvraag (gemeten)")!, growPart = scored.parts.find(p => p.label === "Groeipotentieel")!
   const searchPts = demandPart.points + growPart.points
   const evidence: string[] = [
@@ -362,6 +370,11 @@ export function buildIdea(d: Draft, ctx: Ctx) {
     measuredShare: searchPts ? (demandPart.points + (growPart.basis === "gemeten" ? growPart.points : 0)) / searchPts : 0,
     concepts: focus.concepts,
     overlap: ov,
+    // Hoofdzoekvraag en varianten met dezelfde intentie (alleen direct relevante zoekwoorden)
+    mainQuery: direct[0] ? { query: direct[0].query, impressions: direct[0].impressions } : null,
+    variants: direct.slice(1).map(k => k.query),
+    // Waarop rust de score: gemeten data, afleiding of aanname (aandeel van de punten)
+    basisShare: (() => { const tot = scored.parts.reduce((s, p) => s + p.points, 0) || 1; const by = (b: string) => Math.round((scored.parts.filter(p => p.basis === b).reduce((s, p) => s + p.points, 0) / tot) * 100); return { gemeten: by("gemeten"), afgeleid: by("afgeleid"), aangenomen: by("aangenomen") } })(),
     // Relevantie van de klantvraag (los van de vraag of er nieuwe content nodig is)
     relevance: { points: scored.parts.filter(p => ["Klantprobleem of informatiebehoefte", "Aansluiting op Gijs", "Zoekvraag (gemeten)", "Groeipotentieel", "Kans op energiescanaanvraag"].includes(p.label)).reduce((s, p) => s + p.points, 0), max: 80 },
   }
@@ -402,9 +415,11 @@ export function buildIdea(d: Draft, ctx: Ctx) {
     score_parts: [...scored.parts, ...scored.factors.map(f => ({ label: "Correctie", points: 0, max: 0, why: f }))],
     priority: scored.score >= 75 || (scored.score >= 65 && effortKind !== "groot") ? "hoog" : scored.score >= 45 || (scored.score >= 40 && advice === "bijwerken") ? "middel" : "laag",
     score_model: SCORE_MODEL,
-    insight,
+    insight: { ...insight, gate },
   }
   const idea = { ...row, original: { ...row, version: CONTENT_MODEL_VERSION } }
+  // Relevantiecontrole niet geslaagd: geen kans (met de reden)
+  if (gate && !gate.passed) return { ...idea, issues: [`Relevantiecontrole: ${gate.reason}`], gateFailed: gate }
   // Automatische controle: een inconsistent voorstel wordt niet opgeslagen
   const issues = consistencyIssues(idea as any)
   return issues.length ? { ...idea, issues } : idea

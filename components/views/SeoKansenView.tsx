@@ -6,7 +6,8 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { ArrowDown, ArrowUp, Inbox, TrendingUp, Wrench } from "lucide-react"
-import { useWorkspace } from "@/lib/workspace"
+import { useTaskGroups, useWorkspace } from "@/lib/workspace"
+import { reviewCounts } from "@/lib/counts"
 import type { Signal, SignalKind, Task } from "@/lib/types"
 import { lostPage1 } from "@/lib/signals"
 import NearPage1 from "./NearPage1"
@@ -33,6 +34,7 @@ type Sort = "prioriteit" | "winst" | "vertoningen"
 
 export default function SeoKansenView() {
   const { loading, visibleTasks, waitingTasks, openTask } = useWorkspace()
+  const { toReview } = useTaskGroups()
   const [showWaiting, setShowWaiting] = useState(false)
   const [tab, setTab] = useState<Tab>("beoordelen")
   const [type, setType] = useState("alle")
@@ -50,8 +52,10 @@ export default function SeoKansenView() {
   }, [all, tab, type, sort, desc])
   const keywords = list.filter(t => !!t.signal.query), pages = list.filter(t => !t.signal.query)
 
-  const review = all.filter(t => inTab(t, "beoordelen") && !t.snoozed)
-  const high = review.filter(t => t.signal.priority === "hoog").length
+  // Centrale telling (lib/counts.ts): het SEO-deel van wat Vandaag en Mijn taken tellen
+  const rc = reviewCounts(toReview, null)
+  const review = toReview.filter(t => !t.signal.reminder)
+  const high = rc.seoHigh
   const gain = review.reduce((s, t) => s + (t.signal.kind === "techniek" ? 0 : t.signal.gain || 0), 0)
   const status = loading ? null : {
     tone: (high ? "attention" : review.length ? "info" : "good") as StatusTone,
@@ -154,6 +158,7 @@ function SeoCard({ t, onOpen }: { t: Task; onOpen: () => void }) {
         <span className="idea-meta">
           {s.page && <span>{s.page}</span>}
           {m.impressions ? <span>{num(m.impressions)} vertoningen</span> : null}
+          {s.variants && s.variants.length > 1 ? <span title={s.variants.join(", ")}>{s.variants.length} schrijfwijzen samen</span> : null}
           {m.position ? <span>positie {pos(m.position)}</span> : null}
           <span><TrendingUp aria-hidden style={{ width: 12, height: 12, display: "inline", verticalAlign: -1 }} /> bewijs {s.evidence}</span>
         </span>

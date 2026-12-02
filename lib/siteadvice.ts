@@ -3,6 +3,7 @@
 // open adviezen, metingen en lessen, de pagina-inventaris (indexering, regio, opbouw),
 // zoekwoorden per dienst, GA4 en de contentkansen. Elk advies noemt zijn cijfers.
 
+import { sitemapCounts } from "./counts"
 import type { GscRow, Task } from "./types"
 import type { Lesson } from "./learning"
 import { actionOf, pageGroup } from "./learning"
@@ -514,5 +515,5 @@ export function siteState(i: Pick<SiteAdviceInput, "inventory" | "today">) {
   const byProv = new Map<string, PageRow[]>()
   for (const p of live) { const c = classifyPath(p.path); if (c.provincie) byProv.set(c.provincie, [...(byProv.get(c.provincie) || []), p]) }
   const young = [...byProv].filter(([prov, rows]) => { const d = provLaunch(prov, rows); return d && daysSince(d, today) < OPBOUW_DAGEN }).map(([p]) => PROV(p))
-  return { pages: live.length, inspected: inspected.length, indexed: indexed.length, imp, prev, clicks, young }
+  return { pages: sitemapCounts(i.inventory).inSitemap, inspected: inspected.length, indexed: indexed.length, imp, prev, clicks, young }
 }

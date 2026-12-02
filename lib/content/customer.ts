@@ -26,8 +26,8 @@ export const CONCEPTS: Concept[] = [
   { id: "slimme-apparaten", label: "slimme apparaten", kind: "maatregel", re: /slimme? (apparat|stekker|wasmachine|thermostaat|laadpaal|meter)|slim (laden|apparaat|sturen)|smart home|domotica/, family: "stroom" },
   { id: "spouwmuur", label: "spouwmuurisolatie", kind: "maatregel", re: /spouw/, family: ISO, service: "spouwmuurisolatie" },
   { id: "dak", label: "dakisolatie", kind: "maatregel", re: /dakisol|dak (isoleren|van binnen)|zolder(vloer)? isol|zolder isoleren/, family: ISO, service: "dakisolatie" },
-  { id: "vloer", label: "vloerisolatie", kind: "maatregel", re: /vloerisol|vloer isoleren|bodemisol|isoleren zonder kruipruimte/, family: ISO, service: "vloerisolatie" },
-  { id: "glas", label: "isolatieglas", kind: "maatregel", re: /isolatieglas|hr\+\+|hr\+\+\+|triple glas|dubbel glas|enkel ?glas|beglazing|glas vervangen|isolerende ramen/, family: ISO, service: "isolatieglas" },
+  { id: "vloer", label: "vloerisolatie", kind: "maatregel", re: /vloerisol|vloer isoleren|bodemisol|isoleren zonder kruipruimte|kruipluik/, family: ISO, service: "vloerisolatie" },
+  { id: "glas", label: "isolatieglas", kind: "maatregel", re: /isolatieglas|glasisolatie|glas isoleren|isoleren (met )?glas|isoleer glas|hr\+\+|hr\+\+\+|triple glas|dubbel glas|enkel ?glas|beglazing|glas vervangen|isolerende ramen/, family: ISO, service: "isolatieglas" },
   { id: "kozijnen", label: "kozijnen", kind: "maatregel", re: /kozijn/, family: ISO, service: "kozijnen" },
   { id: ISO, label: "isolatie (algemeen)", kind: "maatregel", re: /isolat|isoleren|isoleer/, family: ISO },
   // Thema's (de vraag of het probleem)
@@ -54,9 +54,32 @@ const INTENT_THEMES = ["kosten", "subsidie"]
 const norm = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
 const BRAND = /gijs|groen in je straat|groeninjestraat/
 
+// ── Betekenis: wordt het woord in dezelfde betekenis gebruikt? ─────────────
+// "In isolatie zitten" (gevangenis), "sociale isolatie", "een batterij aan maatregelen" of "de ketel" in een
+// keuken: hetzelfde woord, een ander onderwerp. Zo'n woord telt dan niet als onderwerp van Gijs.
+// Een woord dat wél in de woningbetekenis voorkomt (isolatie van het dak, de spouw, de woning) blijft tellen.
+const HOME_CONTEXT = /woning|\bhuis\b|huizen|huiseigena|\bdak\b|daken|\bmuur|muren|gevel|spouw|\bvloer|kruipruimte|\bglas\b|beglazing|\braam\b|ramen|kozijn|zolder|isolatiemateriaal|isolatiewaarde|r-waarde|rc-waarde|warmteverlies|energiezuinig|energielabel|stookkosten|energierekening|na-isolatie|isolatiebedrijf|isoleren van|verduurzam|warmtepomp|zonnepane|isde|subsidie|bouwbesluit|renovatie|verbouw/
+const WRONG_SENSE: { concept: string; re: RegExp; why: string }[] = [
+  { concept: ISO, re: /(in|uit|naar|uit de|in de) isolatie\b|isolatiecel|isoleercel|isolatieafdeling|isolatiekamer|eenzaam|sociale isolatie|geisoleerd (geraakt|leven|van de buitenwereld)|(politieke|diplomatieke|internationale) isolatie|quarantaine|gevangen|gedetineerd|executie|advocat|strafrecht|celstraf|\btbs\b|psychiatr|isolatie van (rusland|china|iran|het land)|\bpatient/, why: "\"isolatie\" in de betekenis van afzondering (gevangenis, ziekenhuis, politiek of sociaal), niet woningisolatie" },
+  { concept: "thuisbatterij", re: /batterij (aan|van) (maatregelen|vragen|tests|onderzoeken)|artillerie|accu van (de|je) (auto|telefoon)|telefoonbatterij|autobatterij/, why: "\"batterij\" in een andere betekenis dan een thuisbatterij" },
+  { concept: "cv-ketel", re: /theeketel|waterkoker|stoomketel|heksenketel|ketelmuziek|ketelbrug/, why: "\"ketel\" in een andere betekenis dan een cv-ketel" },
+  { concept: "ems", re: /\beems\b|ambulance|emergency|spoedeisende/, why: "\"EMS\" in een andere betekenis dan een energiemanagementsysteem" },
+]
+// Woorden die in deze tekst in een andere betekenis staan (met reden)
+export function wrongSense(text: string): { concept: string; why: string }[] {
+  const t = norm(text)
+  const raw = CONCEPTS.filter(c => c.re.test(t)).map(c => c.id)
+  // Woningcontext zonder het woord zelf mee te tellen ("isolatie" is geen woningcontext op zich)
+  const home = HOME_CONTEXT.test(t.replace(/isolat\w*|isoleren|isoleer\w*/g, " "))
+  return WRONG_SENSE.filter(w => raw.includes(w.concept) && w.re.test(t) && !(w.concept === "thuisbatterij" && /thuisbatterij|thuisaccu/.test(t)) && !(w.concept === ISO && home && !/gevangen|executie|advocat|strafrecht|celstraf|gedetineerd|quarantaine|eenzaam|sociale isolatie/.test(t)))
+    .map(w => ({ concept: w.concept, why: w.why }))
+}
+
 export function conceptsIn(text: string): string[] {
   const t = norm(text)
-  const out = CONCEPTS.filter(c => c.re.test(t)).map(c => c.id)
+  let out = CONCEPTS.filter(c => c.re.test(t)).map(c => c.id)
+  // Woorden in een andere betekenis tellen niet als onderwerp
+  if (t.length > 40) { const wrong = wrongSense(t).map(w => w.concept); if (wrong.length) out = out.filter(id => !wrong.includes(id)) }
   // "isolatie" algemeen alleen als er geen specifieke isolatievorm staat
   return out.some(id => ISO_SPECIFIC.has(id)) ? out.filter(id => id !== ISO) : out
 }
@@ -133,7 +156,7 @@ export const ASPECTS: { id: string; label: string; re: RegExp }[] = [
   { id: "effect", label: "effect op temperatuur en comfort", re: /hoeveel graden|graden (warmer|verschil|scheelt)|scheelt|warmer worden|comfortabeler|effect van|verschil (merk|voel)/ },
   { id: "symptoom", label: "probleem of symptoom in huis", re: /condens|\bijs\b|ijsbloem|beslagen|schimmel|vocht|tocht|blijft .{0,20}koud|(huis|woning|kamer|vloer|muur|muren|voeten) .{0,12}koud|koud (in|aan) (huis|de)|koude (vloer|muur|muren|voeten|woning)|\bnat(te)?\b|\blekt\b|warmteverlies|muffe?\b/ },
   { id: "geschikt", label: "geschiktheid voor de woning", re: /geschikt|past (dit|het|een)? ?bij|mogelijk (in|bij|zonder)|in een (rijtjeshuis|appartement|oud|jaren|hoekwoning|tussenwoning)|\bnodig\b|zin (als|bij|met)|zonder (kruipruimte|spouw|buitenunit)/ },
-  { id: "vergelijking", label: "vergelijking of keuze", re: /\bvs\b|versus|verschil tussen|of (een )?(volledig|all[- ]?electric|hybride|triple|hr\+\+|warmtepomp|cv)|welke (soort|is beter|kiezen)|beter dan|\bkiezen\b|\bkeuze\b|hybride of/ },
+  { id: "vergelijking", label: "vergelijking of keuze", re: /\bbeste\b|^welke?\b|welke? (soort|materiaal|type|kies)|\bvs\b|versus|verschil tussen|of (een )?(volledig|all[- ]?electric|hybride|triple|hr\+\+|warmtepomp|cv)|welke (soort|is beter|kiezen)|beter dan|\bkiezen\b|\bkeuze\b|hybride of/ },
   { id: "werking", label: "uitleg en werking", re: /^(wat is|wat zijn)\b|hoe werkt|\bwerking\b|betekenis|wat betekent|uitleg/ },
   { id: "uitvoering", label: "uitvoering en installatie", re: /plaatsen|installatie|installeren|aanleggen|hoe lang duurt|stappenplan|laten (plaatsen|aanleggen|isoleren|installeren)|zelf (doen|isoleren|plaatsen)|aanbrengen|vergunning/ },
   { id: "regels", label: "regels en subsidie", re: /subsidie|\bisde\b|regeling|verplicht|\bwet\b|regels|salder/ },
@@ -207,11 +230,11 @@ export function rateKeywords(queries: { query: string; impressions: number; clic
   const out: RatedKeyword[] = []
   for (const k of queries) {
     const r = keywordRelevance(k.query, focus, isPlace)
+    // Niet relevant: niet bewaren, niet tonen en nergens laten meetellen
     if (r.relevance !== "niet") out.push({ ...k, relevance: r.relevance, why: r.why })
-    else if (conceptsIn(k.query).some(c => focus.concepts.some(x => measureMatch(c, x)))) out.push({ ...k, relevance: "niet", why: r.why })
   }
   const by = (rel: Relevance) => out.filter(k => k.relevance === rel).sort((a, b) => b.impressions - a.impressions)
-  return [...by("direct").slice(0, max.direct), ...by("indirect").slice(0, max.indirect), ...by("niet").slice(0, max.niet ?? 8)]
+  return [...by("direct").slice(0, max.direct), ...by("indirect").slice(0, max.indirect)]
 }
 // Alleen direct relevante zoekwoorden tellen mee (zonder beoordeling = oud model, telde alles)
 export const isDirect = (k: { relevance?: string }) => !k.relevance || k.relevance === "direct"

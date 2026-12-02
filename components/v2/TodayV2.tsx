@@ -3,6 +3,7 @@
 // Vandaag in de nieuwe opmaak (shadcn/ui + Tailwind). Zelfde gegevens en acties als de huidige pagina;
 // alleen de opbouw is rustiger: één samenvattende zin, één statusstrook, per onderwerp één vlak.
 
+import { highNote, REVIEW_DIFF, reviewCounts } from "@/lib/counts"
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -36,7 +37,7 @@ const PRIO: Record<string, { label: string; dot: string }> = {
 }
 
 export default function TodayV2() {
-  const { user, loading, overview, prevOverview, tasks, experiments, openTask, users } = useWorkspace()
+  const { user, loading, overview, prevOverview, tasks, experiments, openTask, users, dataUntil } = useWorkspace()
   const { toReview, active, evaluating } = useTaskGroups()
   const content = useContentIdeas()
   const { d: alerts } = useAlerts()
@@ -53,10 +54,11 @@ export default function TodayV2() {
   const impressions = overview.reduce((s, r) => s + r.impressions, 0)
   const clickDelta = prevClicks ? ((clicks - prevClicks) / prevClicks) * 100 : null
   const focus = toReview.filter(t => t.signal.intent !== "merk" && !t.signal.reminder).slice(0, 5)
-  const focusHigh = focus.filter(t => t.signal.priority === "hoog").length
-  const highCount = toReview.filter(t => t.signal.priority === "hoog" && !t.signal.reminder).length
+  // Centrale telling (lib/counts.ts): zelfde getallen als Mijn taken en de zijbalk
+  const rc = reviewCounts(toReview, content.ideas)
+  const highCount = rc.high
   const inProgress = active.filter(t => t.status === "in_uitvoering").length
-  const contentNew = (content.ideas || []).filter(i => i.status === "nieuw").length
+  const contentNew = rc.content
   const reminders = tasks.filter(t => t.signal.reminder && t.status === "uitgesteld")
   const due = reminders.filter(t => !t.snoozed).sort((a, b) => (a.snoozeUntil || "").localeCompare(b.snoozeUntil || ""))
   const upcoming = reminders.filter(t => t.snoozed).sort((a, b) => (a.snoozeUntil || "").localeCompare(b.snoozeUntil || ""))
@@ -81,7 +83,7 @@ export default function TodayV2() {
   const summary = loading ? "" : (() => {
     const parts: string[] = []
     if (due.length) parts.push(`${due.length} ${due.length === 1 ? "herinnering" : "herinneringen"}`)
-    if (highCount) parts.push(`${highCount} ${highCount === 1 ? "advies" : "adviezen"} met hoge prioriteit`)
+    if (highCount) parts.push(`${highCount} ${highCount === 1 ? "kans" : "kansen"} met hoge prioriteit`)
     if (openAlerts.length) parts.push(`${openAlerts.length} ${openAlerts.length === 1 ? "melding" : "meldingen"}`)
     if (refreshes.length) parts.push(`${refreshes.length} ${refreshes.length === 1 ? "pagina die een refresh nodig heeft" : "pagina's die een refresh nodig hebben"}`)
     if (lostPages.length) parts.push(`${lostPages.length} ${lostPages.length === 1 ? "pagina die uit Google verdween" : "pagina's die uit Google verdwenen"}`)
@@ -115,12 +117,12 @@ export default function TodayV2() {
       {/* Statusstrook: vier getallen in één vlak */}
       <Card className="mb-6 grid grid-cols-2 overflow-hidden lg:grid-cols-4">
         {[
-          { href: "/taken", label: "Te beoordelen", value: toReview.filter(t => !t.signal.reminder).length + contentNew, foot: `${highCount} hoge prioriteit${contentNew ? `, ${contentNew} contentkansen` : ""}` },
+          { href: "/taken", label: "Te beoordelen", value: rc.total, foot: `${highNote(rc)}${contentNew ? `, ${contentNew} contentkansen` : ""}`, title: `Centrale telling, zelfde als Mijn taken en de zijbalk. ${REVIEW_DIFF}${dataUntil ? ` Search Console-data t/m ${dataUntil}.` : ""}` },
           { href: "/taken", label: "Lopend werk", value: active.length, foot: active.length ? [inProgress && `${inProgress} in uitvoering`, active.length - inProgress && `${active.length - inProgress} gepland`].filter(Boolean).join(", ") : "Nog niets ingepland" },
           { href: "/experimenten", label: "Wordt gemeten", value: evaluating.length, foot: nextDue ? `Volgende meting ${dateShort(nextDue.date)}` : "Nog geen lopende metingen" },
           { href: "/analyses", label: "Klikken uit Google", value: clicks, foot: clickDelta !== null ? `${signedPct(clickDelta)} t.o.v. de 28 dagen ervoor` : "Laatste 28 dagen" },
         ].map((s, i) => (
-          <Link key={s.label} href={s.href} className={cn("group block px-5 py-4 outline-none transition-colors hover:bg-canvas focus-visible:bg-accent-soft", i % 2 === 1 && "border-l border-line-soft", i >= 2 && "border-t border-line-soft lg:border-t-0", i === 2 && "lg:border-l")}>
+          <Link key={s.label} href={s.href} title={(s as { title?: string }).title} className={cn("group block px-5 py-4 outline-none transition-colors hover:bg-canvas focus-visible:bg-accent-soft", i % 2 === 1 && "border-l border-line-soft", i >= 2 && "border-t border-line-soft lg:border-t-0", i === 2 && "lg:border-l")}>
             <span className="block text-xs font-semibold text-muted">{s.label}</span>
             <span className="mt-1 block text-[26px] font-bold leading-none tabular-nums text-heading">{loading ? "–" : num(s.value)}</span>
             <span className="mt-2 block text-xs text-subtle lg:truncate">{loading ? " " : s.foot}</span>
@@ -137,7 +139,7 @@ export default function TodayV2() {
                 <CardTitle id="v2-doen">Vandaag doen</CardTitle>
                 <CardDescription>Op volgorde: technische blokkades eerst, daarna de meeste verwachte winst.</CardDescription>
               </div>
-              {!loading && focusHigh > 0 && <Badge variant="accent" className="shrink-0 text-xs">{focusHigh} met hoge prioriteit</Badge>}
+              {!loading && rc.seoHigh > 0 && <Badge variant="accent" className="shrink-0 text-xs">{rc.seoHigh} SEO met hoge prioriteit</Badge>}
             </CardHeader>
             {loading ? <CardContent><div className="h-40 animate-pulse rounded-control bg-canvas" /></CardContent> : focus.length === 0 ? (
               <CardContent><p className="flex items-center gap-2 text-[13px] text-muted"><CheckCircle2 className="size-4 text-accent" />Alles is beoordeeld. Nieuwe adviezen komen elke nacht binnen.</p></CardContent>

@@ -30,19 +30,24 @@ export const CONTENT_MODEL_VERSION = 3
 // Scoremodel: staat bij elke kans (score_model), zodat duidelijk blijft volgens welk model een score is berekend.
 // v2 = oud model (actualiteit 25, dienst 20, zoekvraag 20, gevolgen 15, commercieel 10, bron 10).
 // v3 = klantvraaggestuurd (klantprobleem 25, aansluiting 20, zoekvraag en groei 20, energiescan 15, meerwaarde 10, actualiteit 5, bron 5).
-export const SCORE_MODEL = "v3.2"
+export const SCORE_MODEL = "v3.3"
 export const SCORE_MODELS: Record<string, string> = {
   v2: "v2 · nieuwsgericht (tot nov 2026)",
   v3: "v3 · klantvraaggestuurd (30 nov 2026)",
   "v3.1": "v3.1 · indeling op de hoofdvraag (30 nov 2026)",
-  "v3.2": "v3.2 · overlapcontrole met bestaande content vóór de score (vanaf 2 dec 2026)",
+  "v3.2": "v3.2 · overlapcontrole met bestaande content vóór de score (2 dec 2026)",
+  "v3.3": "v3.3 · harde relevantiecontrole en strengere zoekwoordgroepen (vanaf 2 dec 2026)",
 }
 // relevance: alleen "direct" telt mee voor de zoekvraag; "indirect" is context. Zonder veld = oud model (alles telde).
 export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect" | "niet"; why?: string }
 // Klantvraag-analyse bij een kans (model v3): wat wil de woningeigenaar weten en hoe zeker is dat?
 export interface Insight {
+  gate?: import("./gate").Gate | null                 // harde relevantiecontrole (betekenis, onderwerp, doelgroep, dienst, bron↔titel, vraag)
   overlap?: import("./overlap").OverlapCheck | null   // overlapcontrole met bewijs (kop, passage, mate, actie)
-  relevance?: { points: number; max: number }        // relevantie van de klantvraag, los van de noodzaak van nieuwe content
+  relevance?: { points: number; max: number }
+  mainQuery?: { query: string; impressions: number } | null   // exacte hoofdzoekvraag
+  variants?: string[]                                      // varianten met dezelfde intentie
+  basisShare?: { gemeten: number; afgeleid: number; aangenomen: number }   // % van de score per basis        // relevantie van de klantvraag, los van de noodzaak van nieuwe content
   question: string                // klantvraag
   kind: import("./customer").Kind // soort vraag (A–F, nieuws, reparatie, buiten)
   why: string                     // waarom relevant: welk probleem, investering of beslissing

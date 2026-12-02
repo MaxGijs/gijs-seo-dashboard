@@ -23,21 +23,21 @@ export async function readChecks(fresh = false): Promise<DataCheck[]> {
     const m = await readMeasurement(ga4Client())
     if (m.status === "geen-event") out.push({
       id: "ga4-aanvragen-geen-event", area: "Meting", severity: "error",
-      what: "Energiescanaanvragen worden niet gemeten: GA4 ontvangt geen aanvraag-event.",
+      what: "Energiescanaanvragen worden niet gemeten: GA4 ontvangt geen lead_created.",
       effect: "Het dashboard kan niet zien of meer verkeer ook meer aanvragen oplevert; conversie blijft leeg.",
       steps: [
         { title: "Controleer wat het formulier naar GA4 stuurt", detail: "Doe een testaanvraag via het energiescanformulier en kijk in GA4 bij Rapporten → Realtime welke events binnenkomen." },
-        { title: "Laat één vast event versturen na een geslaagde aanvraag", detail: "Bij voorkeur energy_scan_request_submitted, alleen na een geslaagde inzending. Dit doet wie de site of Google Tag Manager beheert." },
-        { title: "Markeer het event als key event in GA4", detail: "Beheer → Gebeurtenissen → markeer als key event. Het dashboard telt het daarna automatisch mee." },
+        { title: "Laat lead_created versturen na een geslaagde aanvraag", detail: "lead_created is de officiële energiescanaanvraag, alleen na een geslaagde inzending. Dit doet wie de site of Google Tag Manager beheert." },
+        { title: "Markeer lead_created als key event in GA4", detail: "Beheer → Gebeurtenissen → markeer als key event. Het dashboard telt het daarna als definitieve aanvraag." },
       ],
     })
     if (m.status === "controleren") out.push({
       id: "ga4-aanvragen-controleren", area: "Meting", severity: "warning",
-      what: `Meting van energiescanaanvragen controleren: ${m.note.replace(/^Het dashboard telt[^.]*\.\s*Wel:\s*/, "")}`,
-      effect: "Aanvragen kunnen dubbel of onvolledig geteld worden; het dashboard trekt er daarom nog geen conclusies uit.",
+      what: `Meting van energiescanaanvragen controleren: ${m.note}`,
+      effect: "De aantallen zijn voorlopig (mogelijke aanvragen); het dashboard trekt er geen conclusies, voorspellingen of lessen uit.",
       steps: [
-        { title: "Doe één testaanvraag en kijk welke events binnenkomen", detail: "GA4 → Rapporten → Realtime. Noteer welke events één inzending veroorzaakt (bijvoorbeeld lead_created én energyscan_requested)." },
-        { title: "Kies één officieel event voor een energiescanaanvraag", detail: "Laat de andere events weg of hernoem ze, zodat één aanvraag één event is. Bij voorkeur energy_scan_request_submitted." },
+        { title: "Doe één testaanvraag en kijk welke events binnenkomen", detail: "GA4 → Rapporten → Realtime. lead_created moet precies één keer binnenkomen; energy_scan_requested is alleen voor controle en woningscan_completed is geen aanvraag." },
+        { title: "Markeer lead_created als key event", detail: "Beheer → Gebeurtenissen. Pas dan telt het dashboard definitieve energiescanaanvragen." },
         { title: "Meet opnieuw vanaf de wijzigingsdatum", detail: "Het dashboard telt per sessie en neemt de wijziging vanzelf mee." },
       ],
     })

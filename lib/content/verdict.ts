@@ -12,15 +12,19 @@ export function articleVerdict(idea: Pick<ContentIdea, "id" | "evals">, all: (Pi
   const e = idea.evals[key] as Eval, g = e.ga4!
   const days = key.slice(1)
   const reasons: string[] = []
+  // Alleen lead_created telt als aanvraag, en alleen als de meting definitief is. Contactformulieren en
+  // voorlopige aanvragen staan erbij ter informatie, maar tellen niet mee in het oordeel.
   const leadsOk = g.measurement === "ok"
-  const leads = (leadsOk ? g.requests || 0 : 0) + (g.contacts || 0)
+  const leads = leadsOk ? g.requests || 0 : 0
   // Vergelijk met andere artikelen in dezelfde meetperiode
   // Alleen nieuwe artikelen: een bijgewerkte pagina had al bezoek en zou het gemiddelde scheeftrekken
   const others = all.filter(o => o.id !== idea.id && o.status === "gepubliceerd" && o.advice !== "bijwerken" && o.evals?.[key]?.ga4).map(o => o.evals[key]!.ga4!.views)
   const med = others.length >= 3 ? median(others) : null
   let score = 0
-  if (leads > 0) { score += 2; reasons.push(`${leads} ${leads === 1 ? "aanvraag" : "aanvragen"} van mensen die via dit artikel binnenkwamen (${g.requests ?? 0} energiescan, ${g.contacts ?? 0} contact) in ${days} dagen.`) }
-  else reasons.push(`Nog geen aanvragen via dit artikel in ${days} dagen.${!leadsOk ? " (De meting van energiescanaanvragen klopt nog niet helemaal.)" : ""}`)
+  if (leads > 0) { score += 2; reasons.push(`${leads} ${leads === 1 ? "energiescanaanvraag" : "energiescanaanvragen"} (lead_created) van mensen die via dit artikel binnenkwamen in ${days} dagen.`) }
+  else if (!leadsOk) reasons.push(`Aanvragen tellen niet mee: ${g.requests ? `${g.requests} mogelijke ${g.requests === 1 ? "aanvraag" : "aanvragen"}, ` : ""}meting wordt gecontroleerd (voorlopig).`)
+  else reasons.push(`Nog geen energiescanaanvragen via dit artikel in ${days} dagen.`)
+  if (g.contacts) reasons.push(`${g.contacts} keer het contactformulier (telt niet als aanvraag).`)
   if (med !== null) {
     if (g.views >= med * 1.3) { score += 1; reasons.push(`${g.views}× bekeken: meer dan jullie gemiddelde artikel (${Math.round(med)}).`) }
     else if (g.views <= med * 0.5) { score -= 1; reasons.push(`${g.views}× bekeken: duidelijk minder dan jullie gemiddelde artikel (${Math.round(med)}).`) }

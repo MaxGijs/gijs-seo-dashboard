@@ -15,7 +15,7 @@ import { SERVICE_TERMS } from "@/lib/content/model"
 import {
   type Compare, type Conclusion, type DashboardData, type DashboardQuery, type DataNote, type Driver, type KeywordItem,
   type LeadEvent, type Measurement, type Metric, type PageItem, type Range, type SeriesPoint, type TrendItem, type TrendSet,
-  type RankedKeyword, type Warning, deltaPct, FORM_EVENT_RE, LEAD_EVENTS, TREND_MIN_IMPRESSIONS,
+  type RankedKeyword, type Warning, deltaPct, FORM_EVENT_RE, LEAD_EVENTS, TREND_MIN_IMPRESSIONS, PRIMARY_LEAD, MICRO_EVENTS, DIAGNOSTIC_EVENTS, NOT_CONVERSION,
 } from "@/lib/dashboard"
 
 const DAY = 86400000
@@ -111,39 +111,41 @@ export async function readMeasurement(g: Ga4): Promise<Measurement> {
     metrics: [{ name: "eventCount" }, { name: "sessions" }, { name: "keyEvents" }],
     limit: 500,
   })
-  const events: LeadEvent[] = rows
-    .map(r => ({ name: r.dims[0], count: r.mets[0], sessions: r.mets[1], isKey: r.mets[2] > 0 }))
-    .filter(e => LEAD_EVENTS.includes(e.name) || FORM_EVENT_RE.test(e.name))
-    .sort((a, b) => b.count - a.count)
-  const used = events.filter(e => LEAD_EVENTS.includes(e.name) && e.count > 0).map(e => e.name)
-  if (!used.length) {
+  const all: LeadEvent[] = rows.map(r => ({ name: r.dims[0], count: r.mets[0], sessions: r.mets[1], isKey: r.mets[2] > 0 }))
+  const events = all.filter(e => LEAD_EVENTS.includes(e.name) || MICRO_EVENTS.includes(e.name) || NOT_CONVERSION.includes(e.name) || FORM_EVENT_RE.test(e.name)).sort((a, b) => b.count - a.count)
+  const microEv = all.find(e => MICRO_EVENTS.includes(e.name))
+  const micro = microEv ? { name: microEv.name, count: microEv.count, sessions: microEv.sessions } : null
+  const lead = all.find(e => e.name === PRIMARY_LEAD && e.count > 0)
+  const diag = all.filter(e => DIAGNOSTIC_EVENTS.includes(e.name) && e.count > 0)
+  // 1. lead_created komt binnen en is een key event: dit is de officiële, definitieve aanvraag
+  if (lead && lead.isKey && !(lead.sessions > 0 && lead.count > lead.sessions * 1.2)) {
     return {
-      status: "geen-event", used, events,
-      note: events.length
-        ? `GA4 bevat geen event dat duidelijk een energiescanaanvraag is. Wel gevonden: ${events.map(e => e.name).join(", ")}.`
-        : "GA4 heeft de afgelopen 90 dagen geen aanvraag- of formulier-event ontvangen.",
-      advice: "Controleer in GA4 (Beheer → Gebeurtenissen) of het energiescanformulier een event verstuurt na een geslaagde inzending. Maak er één vast event van, bij voorkeur energy_scan_request_submitted, en markeer het als key event. Het dashboard telt vanaf dan automatisch mee.",
+      status: "ok", used: [PRIMARY_LEAD], events, micro,
+      note: `Energiescanaanvragen worden geteld via ${PRIMARY_LEAD} (key event), één per sessie.${diag.length ? ` ${diag.map(e => e.name).join(", ")} ${diag.length === 1 ? "telt" : "tellen"} niet mee (alleen voor controle).` : ""}`,
+      advice: "Geen actie nodig. Controleer na een wijziging aan het formulier of lead_created nog één keer per aanvraag binnenkomt.",
     }
   }
-  const multi = used.length > 1
-  const dup = events.filter(e => used.includes(e.name) && e.sessions > 0 && e.count > e.sessions * 1.2)
-  const typo = used.includes("energyscan_requeted")
-  const notKey = events.filter(e => used.includes(e.name) && !e.isKey)
-  if (!multi && !dup.length && !typo) {
+  // 2. lead_created komt binnen, maar nog niet betrouwbaar (geen key event of vaker dan sessies): voorlopig
+  if (lead) {
+    const why = !lead.isKey ? `${PRIMARY_LEAD} is nog niet als key event gemarkeerd` : `${PRIMARY_LEAD} komt vaker binnen dan er sessies zijn (${lead.count}× in ${lead.sessions} sessies)`
     return {
-      status: "ok", used, events,
-      note: `Aanvragen worden geteld via het event ${used[0]}, één per sessie.${notKey.length ? " Het event is nog niet als key event gemarkeerd; dat hoeft niet voor dit dashboard, wel voor de conversierapporten in GA4 zelf." : ""}`,
-      advice: "Geen actie nodig. Controleer na een wijziging aan het formulier of het event nog steeds één keer per aanvraag binnenkomt.",
+      status: "controleren", used: [PRIMARY_LEAD], events, micro,
+      note: `Mogelijke aanvragen: ${why}. Tot dat klopt, zijn de aantallen voorlopig en tellen ze niet mee in conclusies, voorspellingen of geleerde lessen.`,
+      advice: !lead.isKey ? "Markeer lead_created in GA4 (Beheer → Gebeurtenissen) als key event. Doe daarna één testaanvraag en controleer in Realtime dat lead_created één keer binnenkomt." : "Doe één testaanvraag en kijk in GA4 Realtime hoe vaak lead_created binnenkomt; het mag maar één keer per aanvraag zijn.",
     }
   }
-  const issues: string[] = []
-  if (multi) issues.push(`er komen ${used.length} verschillende aanvraag-events binnen (${used.join(", ")}); mogelijk vuurt één inzending er meerdere af`)
-  if (dup.length) issues.push(`${dup.map(e => e.name).join(", ")} komt vaker binnen dan er sessies zijn (${dup.map(e => `${e.count}× in ${e.sessions} sessies`).join("; ")})`)
-  if (typo) issues.push("het event energyscan_requeted lijkt een typefout")
+  // 3. Geen lead_created: diagnose-events (energy_scan_requested e.d.) tellen nooit als aanvraag, ook niet voorlopig
+  if (diag.length) {
+    return {
+      status: "geen-event", used: [], events, micro,
+      note: `${PRIMARY_LEAD} komt nog niet binnen. Wel ${diag.map(e => `${e.name} (${e.count}×)`).join(", ")}: alleen voor controle en diagnose, ${diag.length === 1 ? "telt" : "tellen"} niet als aanvraag.`,
+      advice: `Laat het energiescanformulier na een geslaagde inzending het event ${PRIMARY_LEAD} versturen en markeer het in GA4 als key event. Vanaf dan telt het dashboard aanvragen.`,
+    }
+  }
   return {
-    status: "controleren", used, events,
-    note: `Het dashboard telt sessies met minstens één van deze events, zodat één aanvraag niet dubbel telt. Wel: ${issues.join("; ")}.`,
-    advice: "Doe zelf één testaanvraag via het energiescanformulier en kijk in GA4 (Rapporten → Realtime) welke events binnenkomen. Houd daarna één event over als officiële energiescanaanvraag en laat de rest weg of hernoem ze. Meet vanaf die datum opnieuw.",
+    status: "geen-event", used: [], events, micro,
+    note: events.length ? `${PRIMARY_LEAD} komt nog niet binnen. Wel gevonden: ${events.map(e => e.name).join(", ")}${events.some(e => NOT_CONVERSION.includes(e.name)) ? " (woningscan_completed is geen aanvraag)" : ""}.` : "GA4 heeft de afgelopen 90 dagen geen aanvraag-event ontvangen.",
+    advice: `Laat het energiescanformulier na een geslaagde inzending het event ${PRIMARY_LEAD} versturen en markeer het in GA4 als key event.`,
   }
 }
 
@@ -300,7 +302,7 @@ function buildConclusion(d: Pick<DashboardData, "cards" | "warnings" | "drivers"
   const mainDriver = d.drivers.find(x => x.summary && (x.tone === "up") === totalUp)
   if (mainDriver) body += ` De ${totalUp ? "groei" : "daling"} komt vooral van ${mainDriver.summary}.`
   if (d.measurement.status === "controleren") {
-    body += " Energiescanaanvragen tellen nog niet mee in de conclusie: eerst moet één officieel GA4-event worden gekozen (zie de taak in Vandaag)."
+    body += ` Mogelijke aanvragen (${req.value ?? 0}) tellen niet mee in de conclusie: de meting wordt gecontroleerd tot lead_created betrouwbaar als key event binnenkomt (zie de taak in Vandaag).`
   } else if (req.value === null) {
     body += d.measurement.status === "geen-event" ? " Energiescanaanvragen worden nog niet gemeten (zie de taak in Vandaag)." : " Energiescanaanvragen zijn niet beschikbaar."
   } else if ((req.value || 0) + (req.prev || 0) < 10) {

@@ -1,5 +1,6 @@
 "use client"
 
+import { highNote, reviewCounts } from "@/lib/counts"
 import { nextArticlePoint } from "@/lib/content/plan"
 import { nextMeasurement } from "@/lib/experiment"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -7,7 +8,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { BellRing, CalendarClock, ChevronRight, Clock, Plus, Eye, KanbanSquare, List, Newspaper, Play, ShieldCheck, TrendingUp, Inbox, SearchX, UserRound, StickyNote, CircleHelp, ClipboardCheck, CheckCheck, Check, Layers } from "lucide-react"
 import { ownerName } from "@/components/OwnerSelect"
-import { readStorage, sortByPriority, useWorkspace, writeStorage } from "@/lib/workspace"
+import { readStorage, sortByPriority, useTaskGroups, useWorkspace, writeStorage } from "@/lib/workspace"
 import type { Priority, SignalKind, Status, Task } from "@/lib/types"
 import { COLUMNS, columnOf, groupMembers, groupName, KIND_META, memberLabel, type ColumnId } from "@/lib/workflow"
 import { addDays, dateShort, gainShort, normalize, num, today } from "@/lib/format"
@@ -117,6 +118,7 @@ const ORDER: ColumnId[] = ["beoordelen", "gepland", "uitvoering", "evalueren", "
 
 export default function TasksView() {
   const { loading, visibleTasks, openTask, newSinceLastVisit, setStatus, undoExecution, toast, users, me } = useWorkspace()
+  const { toReview } = useTaskGroups()
   const content = useContentIdeas()
   const newContentIds = useNewContentIds(content.ideas)
   const router = useRouter()
@@ -281,14 +283,15 @@ export default function TasksView() {
   // Statusregel: wat ligt er, en vraagt iets aandacht?
   const boardStatus = useMemo(() => {
     if (loading) return null
-    const review = entries.filter(e => e.col === "beoordelen" && !e.dim), high = review.filter(e => e.prio === "hoog").length
+    // Centrale telling (lib/counts.ts): zelfde getallen als Vandaag en de zijbalk
+    const rc = reviewCounts(toReview, content.ideas), high = rc.high
     const doing = entries.filter(e => e.col === "uitvoering").length, planned = entries.filter(e => e.col === "gepland").length
     const parts = [
-      review.length ? `${review.length} te beoordelen${high ? `, waarvan ${high} met hoge prioriteit` : ""}` : "Niets te beoordelen",
+      rc.total ? `${rc.total} te beoordelen${high ? `, waarvan ${highNote(rc).replace(/^\d+ /, `${high} met `)}` : ""}` : "Niets te beoordelen",
       planned ? `${planned} gepland` : "", doing ? `${doing} in uitvoering` : "",
     ].filter(Boolean)
     return { tone: (high ? "attention" : "good") as StatusTone, text: `${parts.join(", ")}.` }
-  }, [entries, loading])
+  }, [entries, loading, toReview, content.ideas])
 
   const filtersActive = type !== "alle" || prio !== "alle" || text.trim() !== "" || owner !== "alle"
 

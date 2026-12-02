@@ -1,5 +1,6 @@
 "use client"
 
+import { sidebarCounts } from "@/lib/counts"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -39,17 +40,17 @@ export default function Sidebar({ user }: { user: { name?: string | null; email?
   const [more, setMore] = useState(false)
   useEffect(() => { setMore(false) }, [pathname])
   const { toReview, evaluating } = useTaskGroups()
-  const [contentNew, setContentNew] = useState(0)
+  const [content, setContent] = useState({ nieuw: 0, hoog: 0 })
   useEffect(() => {
-    fetch("/api/content?count=1", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(j => setContentNew(j?.nieuw || 0)).catch(() => {})
+    fetch("/api/content?count=1", { cache: "no-store" }).then(r => (r.ok ? r.json() : null)).then(j => j && setContent({ nieuw: j.nieuw || 0, hoog: j.hoog || 0 })).catch(() => {})
   }, [pathname])
-  const counts: Record<string, number> = {
-    // Mijn taken = SEO-adviezen én contentkansen die op beoordeling wachten (zelfde telling als de kolom op het bord)
-    "/taken": loading ? 0 : toReview.length + contentNew,
-    // Vandaag: hoge prioriteit plus herinneringen die vandaag (of eerder) terugkomen
-    "/vandaag": loading ? 0 : toReview.filter(t => t.signal.priority === "hoog" || t.signal.reminder).length,
-    "/seo-kansen": loading ? 0 : toReview.filter(t => !t.signal.reminder).length,
-    "/content": contentNew,
+  // Centrale telling (lib/counts.ts): dezelfde getallen als Vandaag en Mijn taken
+  const c = sidebarCounts(toReview, content)
+  const counts: Record<string, number> = loading ? { "/content": c.content } : {
+    "/taken": c.total,
+    "/vandaag": c.vandaag,
+    "/seo-kansen": c.seo,
+    "/content": c.content,
   }
   const first = user.name?.split(" ")[0] || "Jij"
   const renderGroup = ([label, items]: (typeof GROUPS)[number]) => (

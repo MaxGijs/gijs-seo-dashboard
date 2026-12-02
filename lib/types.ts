@@ -82,6 +82,7 @@ export interface Signal {
   kind: SignalKind
   legacyType: string          // advice_type in de database (compatibel met bestaande statussen)
   query?: string
+  variants?: string[]         // schrijfwijzen van hetzelfde zoekwoord die samen dit advies vormen
   page?: string               // pad, bv. /regio/overijssel/borne
   relatedPages?: string[]     // bij dubbele pagina's
   headline: string            // kort onderwerp: zoekwoord of pad

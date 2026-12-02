@@ -106,7 +106,7 @@ export function questionDrafts(ctx: Ctx, opts: { max?: number; now?: Date } = {}
     // Verwante zoekwoorden als context (tellen niet mee); uit de eigen groep ook de niet-relevante met reden
     const extra = ctx.queries.filter(q => !g0.qs.some(x => x.query === q.query) && !BRAND.test(q.query)).map(q => ({ q, r: keywordRelevance(q.query, focus, isPlace) }))
       .filter(x => x.r.relevance === "indirect").sort((a, b) => b.q.impressions - a.q.impressions).slice(0, 8).map(x => ({ ...x.q, relevance: "indirect" as const, why: x.r.why }))
-    const loose = looseInGroup.sort((a, b) => b.q.impressions - a.q.impressions).slice(0, 8).map(x => ({ ...x.q, relevance: x.r.relevance, why: x.r.why }))
+    const loose = looseInGroup.filter(x => x.r.relevance === "indirect").sort((a, b) => b.q.impressions - a.q.impressions).slice(0, 8).map(x => ({ ...x.q, relevance: "indirect" as const, why: x.r.why }))
     drafts.push({
       _imp: imp,
       fingerprint: `klantvraag:${key}:${month}`,
