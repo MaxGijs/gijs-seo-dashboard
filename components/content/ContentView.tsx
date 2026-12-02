@@ -17,6 +17,7 @@ import {
 import AddIdeaDialog from "./AddIdeaDialog"
 import ContentMergeDialog from "./ContentMergeDialog"
 import { canMerge } from "@/lib/content/merge"
+import { contentQuality } from "@/lib/content/quality"
 
 export interface SourceRow { id: string; name: string; publisher: string; region: string | null; status: "actief" | "storing" | "geblokkeerd" | "web"; lastOk: string | null; lastError: string | null; failedRuns: number; itemsLastRun: number | null; new24h: number; relevant30d: number; why?: string }
 
@@ -198,6 +199,67 @@ function WhatWorks({ ideas }: { ideas: ContentIdea[] }) {
             </table>
           </div>
         )}
+      </div>
+    </section>
+  )
+}
+
+
+// Kwaliteit van de contentagent: acceptatie, afwijsredenen, scores, herberekeningen en de trend per maand
+function Quality({ ideas }: { ideas: ContentIdea[] }) {
+  const q = useMemo(() => contentQuality(ideas), [ideas])
+  const MONTH = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]
+  const mLabel = (m: string) => `${MONTH[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
+  const sc = (v: number | null) => (v === null ? "—" : num(v, 1))
+  return (
+    <section className="card" aria-labelledby="quality-title" style={{ marginTop: 20 }}>
+      <div className="card-head">
+        <div>
+          <h2 className="card-title" id="quality-title">Kwaliteit van de contentagent</h2>
+          <p className="card-sub">Hoe vaak voorstellen worden overgenomen, waarom ze worden afgewezen en hoe de scores zich ontwikkelen. Alleen uit jullie eigen beslissingen.</p>
+        </div>
+      </div>
+      <div className="card-body">
+        <div className="q-stats">
+          <div><b>{q.acceptRate === null ? "—" : pct(q.acceptRate)}</b><span>geaccepteerd ({q.accepted} van {q.accepted + q.rejected} beoordeeld)</span></div>
+          <div><b>{q.rejectRate === null ? "—" : pct(q.rejectRate)}</b><span>afgewezen ({q.rejected})</span></div>
+          <div><b>{q.archived}</b><span>automatisch gearchiveerd (relevantiecontrole of verlopen)</span></div>
+          <div><b>{q.open}</b><span>nog te beoordelen of later</span></div>
+        </div>
+        <div className="q-grid">
+          <div>
+            <h3 className="q-h">Gemiddelde score</h3>
+            <dl className="ds-list">
+              <div><dt>Geaccepteerd</dt><dd>{sc(q.avgScore.accepted)}</dd></div>
+              <div><dt>Afgewezen</dt><dd>{sc(q.avgScore.rejected)}</dd></div>
+              <div><dt>Open</dt><dd>{sc(q.avgScore.open)}</dd></div>
+            </dl>
+            <p className="field-hint">Liggen afgewezen kansen gemiddeld net zo hoog als geaccepteerde, dan onderscheidt de score nog te weinig.</p>
+          </div>
+          <div>
+            <h3 className="q-h">Afwijsredenen</h3>
+            {q.reasons.length ? (
+              <ul className="q-reasons">{q.reasons.map(r => <li key={r.code}><span>{r.label}</span><b>{r.n}×</b></li>)}</ul>
+            ) : <p className="muted small">Nog geen afwijzingen met een herkenbare oorzaak.</p>}
+            {q.unexplained > 0 && <p className="field-hint">{q.unexplained} {q.unexplained === 1 ? "afwijzing" : "afwijzingen"} zonder herkenbare oorzaak: kies bij afwijzen een oorzaak, dan leert het dashboard ervan.</p>}
+          </div>
+          <div>
+            <h3 className="q-h">Herberekeningen</h3>
+            {q.rescore.ideas ? (
+              <p className="small" style={{ margin: 0 }}>{q.rescore.ideas} {q.rescore.ideas === 1 ? "kans is" : "kansen zijn"} herberekend met een nieuwer scoremodel: {q.rescore.up} hoger, {q.rescore.down} lager{q.rescore.avgChange !== null ? `, gemiddeld ${q.rescore.avgChange > 0 ? "+" : ""}${num(q.rescore.avgChange, 1)} punten` : ""}. Oude scores blijven bewaard bij de kans.</p>
+            ) : <p className="muted small">Nog geen herberekeningen. Bij een nieuw scoremodel worden onbehandelde kansen bij de volgende scan opnieuw berekend.</p>}
+          </div>
+        </div>
+        <h3 className="q-h" style={{ marginTop: 16 }}>Per maand</h3>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Maand</th><th className="num">Voorgesteld</th><th className="num">Geaccepteerd</th><th className="num">Afgewezen</th><th className="num">Gearchiveerd</th><th className="num">Gem. score</th></tr></thead>
+            <tbody>{q.months.map(m => (
+              <tr key={m.month}><td>{mLabel(m.month)}</td><td className="num">{m.proposed}</td><td className="num">{m.accepted}</td><td className="num">{m.rejected}</td><td className="num">{m.archived}</td><td className="num">{sc(m.avgScore)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="field-hint">Per maand van aanmaak. Kansen die later zijn samengevoegd, tellen niet mee.</p>
       </div>
     </section>
   )
@@ -417,6 +479,7 @@ export default function ContentView() {
             <WhatWorks ideas={data.ideas} />
           </div>
           <Sources data={data} />
+          <Quality ideas={data.ideas} />
         </>
       )}
 

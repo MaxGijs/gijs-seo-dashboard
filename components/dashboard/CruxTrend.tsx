@@ -85,7 +85,7 @@ export default function CruxTrend() {
       </div>
       <div className="card-body">
         {!d ? <Skeleton height={120} /> : !d.configured ? (
-          <p className="muted small">Nog niet gekoppeld: zet in Google Cloud de &quot;Chrome UX Report API&quot; aan voor de API-sleutel (of maak een sleutel CRUX_API_KEY).</p>
+          <p className="muted small"><b>Toekomstige uitbreiding — nog niet gekoppeld.</b> Geen fout: de rest van het dashboard werkt zonder. Voor deze grafiek is de Chrome UX Report API in Google Cloud nodig (sleutel CRUX_API_KEY); zie Datastatus.</p>
         ) : !pts.length ? (
           <p className="muted small">Nog geen weekcijfers. Ze worden elke week automatisch opgehaald; met de knop rechtsboven kan het nu.</p>
         ) : (

@@ -41,6 +41,13 @@ function time(iso: string | null) {
   return new Date(iso).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })
 }
 
+// Uitbreidingen die nog niet gekoppeld zijn: geen fout, maar een toekomstige uitbreiding (apart getoond)
+const FUTURE: Record<string, { adds: string; needs: string }> = {
+  "gedrag-clarity": { adds: "Scrolldiepte, actieve tijd en klikproblemen per pagina, bij artikelen en adviezen.", needs: "Een Clarity-project voor groeninjestraat.nl en een API-token (CLARITY_API_TOKEN) in de instellingen van het dashboard." },
+  "snelheid-historie": { adds: "Laadsnelheid van echte Chrome-bezoekers per week, om verstoringen van metingen te herkennen.", needs: "De Chrome UX Report API aanzetten in Google Cloud en een API-sleutel (CRUX_API_KEY) in de instellingen van het dashboard." },
+}
+const notLinked = (j: Job) => !!FUTURE[j.job] && (!j.last || (typeof j.last.details?.overgeslagen === "string" && j.last.details.overgeslagen.startsWith("Geen")))
+
 function jobState(j: Job): { tone: "success" | "warning" | "error" | "neutral"; label: string } {
   if (!j.last) {
     // Geen logregel, maar wel data: de taak draaide al vóór het logboek bestond
@@ -103,7 +110,7 @@ export default function DataStatusView() {
     <>
       <PageHeader title="Datastatus"
         status={!data ? null : (() => {
-          const st = data.jobs.map(jobState), failed = st.filter(x => x.tone === "error").length, old = st.filter(x => x.tone === "warning").length
+          const st = data.jobs.filter(j => !notLinked(j)).map(jobState), failed = st.filter(x => x.tone === "error").length, old = st.filter(x => x.tone === "warning").length
           return failed || old
             ? { tone: (failed ? "problem" : "attention") as StatusTone, text: [failed ? `${failed} ${failed === 1 ? "synchronisatie mislukte" : "synchronisaties mislukten"}` : "", old ? `${old} ${old === 1 ? "bron is" : "bronnen zijn"} verouderd` : ""].filter(Boolean).join(", ") + ". Cijfers en adviezen kunnen daardoor onvolledig zijn." }
             : { tone: "good" as StatusTone, text: "Alle bronnen zijn bijgewerkt." }
@@ -119,7 +126,7 @@ export default function DataStatusView() {
           <table className="table">
             <thead><tr><th>Bron</th><th>Status</th><th>Laatste run</th><th>Laatst gelukt</th><th>Resultaat</th><th className="num">Fouten (7 d)</th></tr></thead>
             <tbody>
-              {loading && !data ? [0, 1, 2, 3, 4].map(i => <tr key={i}><td colSpan={6}><Skeleton height={18} /></td></tr>) : data?.jobs.map(j => {
+              {loading && !data ? [0, 1, 2, 3, 4].map(i => <tr key={i}><td colSpan={6}><Skeleton height={18} /></td></tr>) : data?.jobs.filter(j => !notLinked(j)).map(j => {
                 const st = jobState(j)
                 return (
                   <tr key={j.job}>
@@ -137,6 +144,18 @@ export default function DataStatusView() {
         </div>
         {data && data.jobs.some(j => !j.last && j.dataAt) && <p className="field-hint" style={{ padding: "0 20px 16px" }}>Het logboek bestaat sinds 16 november. Voor taken zonder logregel is het laatste moment afgeleid uit de opgeslagen data; vanaf de volgende nachtelijke run staat hier het echte resultaat.</p>}
       </section>
+
+      {data && data.jobs.some(notLinked) && (
+        <section className="card card-pad" aria-labelledby="ds-future" style={{ marginBottom: 20 }}>
+          <h2 className="card-title" id="ds-future">Toekomstige uitbreiding — nog niet gekoppeld</h2>
+          <p className="card-sub" style={{ marginTop: 2 }}>Geen fout en niet urgent. Het dashboard werkt zonder; met een koppeling komt er extra informatie bij.</p>
+          <dl className="ds-list">
+            {data.jobs.filter(notLinked).map(j => (
+              <div key={j.job}><dt><b>{JOB_META[j.job]?.label || j.job}</b> <Badge tone="neutral">Nog niet gekoppeld</Badge></dt><dd className="small">{FUTURE[j.job].adds} Nodig: {FUTURE[j.job].needs}</dd></div>
+            ))}
+          </dl>
+        </section>
+      )}
 
       <DataQuality d={dash} />
 

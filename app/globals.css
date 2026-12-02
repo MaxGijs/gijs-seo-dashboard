@@ -1924,3 +1924,13 @@ tr.is-picked td { background: var(--accent-050); }
 .exp-kindline select { width: auto; }
 .exp-kindline p { flex: 1 1 280px; }
 .reason-pick { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; }
+
+/* Content: kwaliteit van de contentagent */
+.q-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.q-stats > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.q-stats b { font-size: 22px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.q-stats span { font-size: var(--fs-xs); color: var(--text-muted, #4b5563); }
+.q-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+.q-h { font-size: var(--fs-sm); font-weight: 700; margin: 0 0 6px; }
+.q-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-sm); }
+.q-reasons li { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 3px; }
