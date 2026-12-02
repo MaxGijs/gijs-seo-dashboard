@@ -1,6 +1,7 @@
 "use client"
 
 import { highNote, reviewCounts } from "@/lib/counts"
+import { ideaTier, seoTier } from "@/lib/order"
 import { nextArticlePoint } from "@/lib/content/plan"
 import { nextMeasurement } from "@/lib/experiment"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -192,7 +193,9 @@ export default function TasksView() {
   const columns = useMemo(() => {
     const byCol: Record<ColumnId, Entry[]> = { beoordelen: [], gepland: [], uitvoering: [], evalueren: [], afgerond: [] }
     for (const e of filtered) byCol[e.col].push(e)
-    byCol.beoordelen.sort((a, b) => Number(a.dim) - Number(b.dim) || PRIO_RANK[a.prio] - PRIO_RANK[b.prio]
+    // Zelfde volgorde als Vandaag en het dashboard (lib/order.ts): technische blokkades eerst
+    const tier = (e: Entry) => (e.kind === "seo" ? seoTier(e.t.signal) : ideaTier(e.i))
+    byCol.beoordelen.sort((a, b) => Number(a.dim) - Number(b.dim) || tier(a) - tier(b) || PRIO_RANK[a.prio] - PRIO_RANK[b.prio]
       || (a.kind === b.kind ? (a.kind === "seo" ? sortByPriority(a.t, (b as typeof a).t) : effectiveScore((b as typeof a).i) - effectiveScore(a.i)) : a.kind === "seo" ? -1 : 1))
     for (const c of ["gepland", "uitvoering", "evalueren", "afgerond"] as ColumnId[]) byCol[c].sort((a, b) => b.date.localeCompare(a.date))
     return byCol

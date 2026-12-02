@@ -4,7 +4,7 @@
 // bestaande content, advies, prioriteit en inspanning, onzekerheid en de GIC-score met modelversie.
 
 import type { ContentIdea, KeywordRef } from "@/lib/content/model"
-import { SCORE_MODELS } from "@/lib/content/model"
+import { PROOF_META, SCORE_MODELS } from "@/lib/content/model"
 import { CATEGORY_META } from "@/lib/content/customer"
 import { ACTION_META, LEVEL_LABEL, type OverlapCheck } from "@/lib/content/overlap"
 import { effortForIdea } from "@/lib/effort"
@@ -35,6 +35,7 @@ export function CustomerInsight({ idea, score }: { idea: ContentIdea; score: num
           <div className="score-basis">
             {ins.mainQuery && <p style={{ margin: 0 }}>Hoofdzoekvraag: <b>&ldquo;{ins.mainQuery.query}&rdquo;</b> <span className="subtle">({num(ins.mainQuery.impressions)} vertoningen)</span></p>}
             {ins.variants && ins.variants.length > 0 && <p style={{ margin: "2px 0 0" }}>Varianten met dezelfde intentie: {ins.variants.slice(0, 6).map(v => `"${v}"`).join(", ")}{ins.variants.length > 6 ? ` en ${ins.variants.length - 6} meer` : ""}</p>}
+            {ins.proof && <p style={{ margin: "2px 0 4px" }}><span className={`badge tone-${ins.proof === "voldoende" ? "success" : ins.proof === "sterk-nieuws" ? "info" : "warning"}`} title={PROOF_META[ins.proof].text}>{PROOF_META[ins.proof].label}</span></p>}
             <p style={{ margin: "2px 0 0" }}>Directe zoekvraag (telt mee): <b>{ins.demandDirect ? `${num(ins.demandDirect)} vertoningen` : "geen"}</b>{ins.demandIndirect ? <> · verwant (telt niet mee): {num(ins.demandIndirect)}</> : null}</p>
             {ins.basisShare ? <p className="field-hint" style={{ margin: "2px 0 0" }}>De score rust voor {ins.basisShare.gemeten}% op gemeten data, {ins.basisShare.afgeleid}% op afleiding en {ins.basisShare.aangenomen}% op aannames.</p>
               : <p className="field-hint" style={{ margin: "2px 0 0" }}>{share}% van de zoekvraagpunten is gemeten{share < 100 ? ", de rest is beredeneerd" : ""}.</p>}

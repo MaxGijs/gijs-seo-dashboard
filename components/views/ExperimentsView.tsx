@@ -19,6 +19,7 @@ import type { Task } from "@/lib/types"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
 import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, summarizeSignals, type Advice, type StatusKey } from "@/lib/measureLogic"
 import { normalize } from "@/lib/format"
+import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
 
 function ExpOutcome({ e }: { e: Experiment }) {
   const last = conclusionOf(e)?.result || e.result_28d || e.result_14d
@@ -97,7 +98,12 @@ function ContentExperiments() {
   const all = useMemo(() => (ideas || []).filter(i => i.status === "gepubliceerd" && i.published_at)
     .sort((a, b) => (b.published_at! < a.published_at! ? -1 : b.published_at! > a.published_at! ? 1 : 0)), [ideas])
   const count = (t: ContentType) => all.filter(i => contentTypeOf(i) === t).length
-  const published = typeTab === "alle" ? all : all.filter(i => contentTypeOf(i) === typeTab)
+  const byType = typeTab === "alle" ? all : all.filter(i => contentTypeOf(i) === typeTab)
+  const [cf, setCf] = useState<ExpFilter | "alle">("alle")
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (id: string) => setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const facts = useMemo(() => new Map(all.map(i => [i.id, contentFacts(i, ideas || [])])), [all, ideas])
+  const published = cf === "alle" ? byType : byType.filter(i => facts.get(i.id)!.flags.has(cf))
   // Bij overig: welke soorten zitten erin (zodat "overig" niet één grote hoop wordt)
   const otherKinds = [...all.filter(i => contentTypeOf(i) === "overig").reduce((m, i) => { const k = i.content_type_note?.trim() || "Niet omschreven"; m.set(k, (m.get(k) || 0) + 1); return m }, new Map<string, number>())]
 
@@ -124,21 +130,50 @@ function ContentExperiments() {
       ))}
     </div>
     <p className="muted small exp-kind-text">{typeTab === "alle" ? "Artikelen worden gemeten tegen het doel en de succesgrens; aangepaste pagina's vóór en na de aanpassing." : typeTab === "overig" ? (otherKinds.length ? `Overig: ${otherKinds.map(([k, n]) => `${k} (${n})`).join(", ")}.` : "Nog niets onder Overig. Kies bij publicatie Overig en omschrijf wat het is.") : `${CONTENT_TYPES[typeTab].hint}. ${typeTab === "artikel" ? "Gemeten tegen het doel en de succesgrens." : "Dezelfde pagina vóór en na de aanpassing vergeleken."}`}</p>
-    <div className="exp-list">
-      {published.length === 0 && <div className="card card-pad"><p className="muted">Geen {CONTENT_TYPES[typeTab as ContentType]?.plural.toLowerCase() || "content"} gepubliceerd.</p></div>}
-      {published.map(idea => (
-        <div className="card card-pad" key={idea.id}>
-          <div className="meta-line" style={{ marginBottom: 6, justifyContent: "space-between" }}>
-            <span className="meta-line" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Badge tone={contentTypeOf(idea) === "artikel" ? "info" : contentTypeOf(idea) === "pagina" ? "success" : "neutral"}>{contentTypeLabel(idea)}</Badge>
-              <Link href={`/content/${idea.id}?van=experimenten`} className="exp-title" style={{ textDecoration: "none" }}>{idea.title}</Link>
-            </span>
-            <span className="meta-line"><CalendarClock aria-hidden />{idea.advice === "bijwerken" ? "Aangepast op" : "Gepubliceerd op"} {dateLong(idea.published_at!)}</span>
-          </div>
-          <ArticleResults idea={idea} all={ideas} />
-        </div>
+    <div className="exp-summary" role="group" aria-label="Filter op status">
+      <button className={`exp-sum${cf === "alle" ? " is-active" : ""}`} aria-pressed={cf === "alle"} onClick={() => setCf("alle")}><b>{byType.length}</b><span>Alles</span></button>
+      {EXP_FILTERS.map(f => (
+        <button key={f.id} className={`exp-sum exp-sum-${f.id}${cf === f.id ? " is-active" : ""}`} aria-pressed={cf === f.id} title={f.text} onClick={() => setCf(f.id)}>
+          <b>{byType.filter(i => facts.get(i.id)!.flags.has(f.id)).length}</b><span>{f.label}</span>
+        </button>
       ))}
     </div>
+    {published.length === 0 ? <div className="card card-pad"><p className="muted">Niets in deze selectie.</p></div> : (
+      <div className="table-wrap card exp-table">
+        <table className="table">
+          <thead><tr><th scope="col">Content</th><th scope="col">Soort</th><th scope="col">Doel</th><th scope="col">Status</th><th scope="col">Laatste resultaat</th><th scope="col">Volgende meting</th><th scope="col">Let op</th></tr></thead>
+          <tbody>
+            {published.map(idea => {
+              const f = facts.get(idea.id)!, isOpen = open.has(idea.id)
+              return (
+                <FragmentRow key={idea.id}>
+                  <tr className={`exp-row${isOpen ? " is-open" : ""}`}>
+                    <th scope="row">
+                      <button className="exp-toggle" onClick={() => toggle(idea.id)} aria-expanded={isOpen} aria-controls={`cexp-${idea.id}`}>
+                        <ChevronRight aria-hidden className="exp-chev" />
+                        <span className="exp-main"><b>{idea.title}</b><span className="subtle small">{idea.advice === "bijwerken" ? "Aangepast" : "Gepubliceerd"} {dateShort(idea.published_at!)}</span></span>
+                      </button>
+                    </th>
+                    <td className="small">{contentTypeLabel(idea)}</td>
+                    <td><span className="exp-goal">{f.goal}</span></td>
+                    <td><Badge tone={f.status.tone} dot>{f.status.label}</Badge></td>
+                    <td className="small">{f.last || <span className="subtle">nog geen meting</span>}</td>
+                    <td className="small">{f.next ? <>{dateShort(f.next.date)} <span className="subtle">(dag {f.next.days})</span></> : <span className="subtle">afgerond</span>}</td>
+                    <td className="small">{f.warning ? <Badge tone={f.late || f.flags.has("actie") ? "error" : "warning"}>{f.warning}</Badge> : <span className="subtle">—</span>}</td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="exp-detail-row" id={`cexp-${idea.id}`}><td colSpan={7}>
+                      <p className="small" style={{ margin: "0 0 8px" }}><Link href={`/content/${idea.id}?van=experimenten`}>Open de contentkans</Link> · {idea.advice === "bijwerken" ? "Aangepast op" : "Gepubliceerd op"} {dateLong(idea.published_at!)}</p>
+                      <ArticleResults idea={idea} all={ideas} />
+                    </td></tr>
+                  )}
+                </FragmentRow>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
     </>
   )
 }
@@ -233,17 +268,22 @@ export default function ExperimentsView() {
   const router = useRouter()
   const params = useSearchParams()
   const tab = params.get("tab") === "content" ? "content" : "seo"
-  const kindTab = (["experiment", "meting", "validatie"].includes(params.get("soort") || "") ? params.get("soort") : "experiment") as ExpKind
+  const kindTab = (["experiment", "meting", "validatie"].includes(params.get("soort") || "") ? params.get("soort") : "alle") as ExpKind | "alle"
+  const filter = (EXP_FILTERS.some(f => f.id === params.get("filter")) ? params.get("filter") : "alle") as ExpFilter | "alle"
+  const go = (soort: string, f: string) => { const q = new URLSearchParams(); if (soort !== "alle") q.set("soort", soort); if (f !== "alle") q.set("filter", f); router.replace(`/experimenten${q.size ? `?${q}` : ""}`) }
   const { loading, experiments, tasks, openTask } = useWorkspace()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [q, setQ] = useState(() => params.get("q") || "")
   const byKey = useMemo(() => new Map(tasks.map(t => [t.key, t])), [tasks])
   const units = useMemo(() => unitsOf(experiments), [experiments])
   const byKind = (k: ExpKind) => units.filter(u => u.kind === k)
+  const facts = useMemo(() => new Map(units.map(u => [u.id, unitFacts(u.members)])), [units])
+  const inKind = kindTab === "alle" ? units : byKind(kindTab)
+  const filterCount = (f: ExpFilter) => inKind.filter(u => facts.get(u.id)!.flags.has(f)).length
   // Zoeken op plaats, pagina of zoekwoord: lopende én afgeronde metingen van alle soorten
   const needle = normalize(q).replace(/[-/]/g, " ").trim()
   const hit = (e: Experiment) => !!needle && searchText(e, byKey.get(e.advice_key)).includes(needle)
-  const shown = needle.length >= 2 ? units.filter(u => u.members.some(hit)) : byKind(kindTab)
+  const shown = needle.length >= 2 ? units.filter(u => u.members.some(hit)) : inKind.filter(u => filter === "alle" || facts.get(u.id)!.flags.has(filter))
   const decided = units.filter(u => u.kind === "experiment" && unitOutcome(u) && OUTCOME_META[unitOutcome(u)!].decisive).length
   const toggle = (id: string) => setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n })
   const plural = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`
@@ -253,8 +293,8 @@ export default function ExperimentsView() {
     <>
       <PageHeader title="Experimenten"
         status={loading ? null : !units.length ? { tone: "info", text: "Nog geen metingen. Ze starten zodra je een taak als uitgevoerd markeert." } : {
-          tone: "info" as StatusTone,
-          text: `${plural(byKind("experiment").length, "experiment", "experimenten")}, ${plural(byKind("meting").length, "meting", "metingen")} zonder oordeel en ${plural(byKind("validatie").length, "validatie", "validaties")}. ${decided ? `${plural(decided, "experiment heeft", "experimenten hebben")} een eindoordeel.` : "Nog geen eindoordeel."}${famPoints.length ? ` ${plural(famPoints.length, "familie telt", "families tellen")} als één experiment.` : ""}`,
+          tone: (units.some(u => facts.get(u.id)!.flags.has("actie")) ? "attention" : "info") as StatusTone,
+          text: `${(() => { const a = units.filter(u => facts.get(u.id)!.flags.has("actie")).length, n = units.filter(u => facts.get(u.id)!.flags.has("nieuw")).length; return [a ? `${a} met actie nodig` : "", n ? `${n} met een nieuw resultaat` : ""].filter(Boolean).join(", ") || "Geen actie nodig" })()}. ${plural(byKind("experiment").length, "experiment", "experimenten")}, ${plural(byKind("meting").length, "meting", "metingen")} zonder oordeel en ${plural(byKind("validatie").length, "validatie", "validaties")}; ${decided ? `${plural(decided, "experiment heeft", "experimenten hebben")} een eindoordeel` : "nog geen eindoordeel"}.${famPoints.length ? ` ${plural(famPoints.length, "familie telt", "families tellen")} als één experiment.` : ""}`,
         }}
         sub={tab === "content" ? "Gepubliceerde content en wat het oplevert, gemeten tegen het doel en de succesgrens die bij publicatie zijn vastgelegd. Meetmomenten: na 7 dagen signalering, na 14 dagen een eerste beoordeling, na 28 dagen het eindoordeel; 56 dagen bij het doel SEO-groei of zichtbaarheid, of bij te weinig data. Bijgewerkte pagina's worden vóór en na gemeten." : "Experiment = onzekere aanpassing met genoeg data. Meting = volgen zonder oordeel. Validatie = controleren of een technische oplossing werkt. Meetmomenten: na 7 dagen signalering (opnieuw gecrawld?), na 14 dagen een eerste beoordeling met vervolgadvies (voorlopig), na 28 dagen de eindmeting; 56 dagen alleen bij te weinig data. Vergeleken worden even lange perioden vóór en na de wijziging."} />
 
@@ -283,27 +323,36 @@ export default function ExperimentsView() {
           {needle.length >= 2 ? (
             <p className="muted small exp-kind-text">{shown.length ? `${shown.length} ${shown.length === 1 ? "resultaat" : "resultaten"} voor "${q.trim()}": lopende en afgeronde metingen van alle soorten.` : `Geen metingen gevonden voor "${q.trim()}".`}</p>
           ) : <>
-          <div className="exp-kinds chips" role="tablist" aria-label="Soort">
-            {(["experiment", "meting", "validatie"] as ExpKind[]).map(k => (
-              <button key={k} role="tab" aria-selected={kindTab === k} className={`chip${kindTab === k ? " is-active" : ""}`} onClick={() => router.replace(k === "experiment" ? "/experimenten" : `/experimenten?soort=${k}`)}>
-                {KIND_META[k].plural}<span className="chip-count">{byKind(k).length}</span>
+          {/* Samenvatting en filters: wat vraagt aandacht, wat is nieuw, wat loopt nog */}
+          <div className="exp-summary" role="group" aria-label="Filter op status">
+            <button className={`exp-sum${filter === "alle" ? " is-active" : ""}`} aria-pressed={filter === "alle"} onClick={() => go(kindTab, "alle")}><b>{inKind.length}</b><span>Alles</span></button>
+            {EXP_FILTERS.map(f => (
+              <button key={f.id} className={`exp-sum exp-sum-${f.id}${filter === f.id ? " is-active" : ""}`} aria-pressed={filter === f.id} title={f.text} onClick={() => go(kindTab, f.id)}>
+                <b>{filterCount(f.id)}</b><span>{f.label}</span>
               </button>
             ))}
           </div>
-          <p className="muted small exp-kind-text">{KIND_META[kindTab].text}{kindTab === "validatie" ? " Telt niet mee bij de nauwkeurigheid of bij geleerde SEO-effecten." : kindTab === "meting" ? " Telt niet mee bij de nauwkeurigheid of bij geleerde SEO-effecten; de cijfers blijven zichtbaar." : ""}</p>
+          <div className="exp-kindline">
+            <label className="small" htmlFor="exp-soort">Soort</label>
+            <select id="exp-soort" className="input input-sm" value={kindTab} onChange={e => go(e.target.value, filter)}>
+              <option value="alle">Alle soorten ({units.length})</option>
+              {(["experiment", "meting", "validatie"] as ExpKind[]).map(k => <option key={k} value={k}>{KIND_META[k].plural} ({byKind(k).length})</option>)}
+            </select>
+            <p className="muted small" style={{ margin: 0 }}>{filter !== "alle" ? EXP_FILTERS.find(f => f.id === filter)!.text : kindTab === "alle" ? "Klik op een rij voor de volledige meting (7, 14, 28 en 56 dagen)." : KIND_META[kindTab].text}{kindTab === "validatie" ? " Telt niet mee bij de nauwkeurigheid of bij geleerde SEO-effecten." : kindTab === "meting" ? " Telt niet mee bij de nauwkeurigheid of bij geleerde SEO-effecten; de cijfers blijven zichtbaar." : ""}</p>
+          </div>
           </>}
 
-          {shown.length === 0 ? (needle.length >= 2 ? null : <div className="card card-pad"><p className="muted small" style={{ margin: 0 }}>Geen {KIND_META[kindTab].plural.toLowerCase()}.</p></div>) : (
+          {shown.length === 0 ? (needle.length >= 2 ? null : <div className="card card-pad"><p className="muted small" style={{ margin: 0 }}>Niets in deze selectie.</p></div>) : (
             <div className="table-wrap card exp-table">
               <table className="table">
-                <thead><tr><th scope="col">Verandering</th><th scope="col">Doel en meetwaarde</th><th scope="col">Geschiktheid</th><th scope="col">Volgende meting</th><th scope="col">Status en signaal</th></tr></thead>
+                <thead><tr><th scope="col">Verandering</th><th scope="col">Soort</th><th scope="col">Doel</th><th scope="col">Status</th><th scope="col">Laatste resultaat</th><th scope="col">Volgende meting</th><th scope="col">Let op</th></tr></thead>
                 <tbody>
                   {shown.map(u => {
                     const e = u.members[0], task = byKey.get(e.advice_key)
                     const g = goalOf(e.baseline?.successMetric)
                     const next = unitNext(u)
                     const isOpen = open.has(u.id) !== (needle.length >= 2 && u.members.length > 1)
-                    const st = STATUS[unitStatus(u)], sig = unitSignal(u)
+                    const st = STATUS[unitStatus(u)], sig = unitSignal(u), f = facts.get(u.id)!
                     return (
                       <FragmentRow key={u.id}>
                         <tr className={`exp-row${isOpen ? " is-open" : ""}`} data-unit={u.id}>
@@ -318,13 +367,15 @@ export default function ExperimentsView() {
                               </span>
                             </button>
                           </th>
-                          <td><span className="exp-goal">{g.goal}</span><span className="subtle small">{g.metric}</span></td>
-                          <td><Reliability u={u} /></td>
-                          <td className="small">{next ? <>{dateShort(next.date)} <span className="subtle">(dag {next.days}, {next.label})</span></> : unitOutcome(u) ? <span className="subtle">afgerond</span> : <span className="subtle">—</span>}</td>
-                          <td><span className="mr-badges"><Badge tone={st.tone} dot>{st.label}</Badge>{sig && <Badge tone={SIGNAL[sig.overall].tone} title={sig.text}>{SIGNAL[sig.overall].label}</Badge>}</span>{sig && u.members.length > 1 && <span className="subtle small" style={{ display: "block", marginTop: 2 }}>{sig.text}</span>}</td>
+                          <td className="small">{KIND_META[u.kind].label}</td>
+                          <td><span className="exp-goal">{g.goal}</span></td>
+                          <td><Badge tone={st.tone} dot>{st.label}</Badge></td>
+                          <td className="small">{sig ? <><Badge tone={SIGNAL[sig.overall].tone} title={sig.text}>{SIGNAL[sig.overall].label}</Badge>{f.lastDay && <span className="subtle"> dag {f.lastDay}{f.lastDate ? `, ${dateShort(f.lastDate)}` : ""}</span>}</> : unitOutcome(u) ? OUTCOME_META[unitOutcome(u)!]?.label || "Afgerond" : <span className="subtle">nog geen meting</span>}</td>
+                          <td className="small">{next ? <>{dateShort(next.date)} <span className="subtle">(dag {next.days})</span></> : unitOutcome(u) ? <span className="subtle">afgerond</span> : <span className="subtle">—</span>}</td>
+                          <td className="small">{f.late ? <Badge tone="warning">Meting te laat</Badge> : f.flags.has("beinvloed") ? <Badge tone="warning" title={f.influenced.join("; ") || undefined}>Beïnvloed</Badge> : u.members[0].suitability && !u.members[0].suitability.ok && u.kind !== "validatie" ? <Reliability u={u} /> : f.flags.has("actie") ? <Badge tone="error">Actie nodig</Badge> : <span className="subtle">—</span>}</td>
                         </tr>
                         {isOpen && (
-                          <tr className="exp-detail-row" id={`exp-${u.id}`}><td colSpan={5}>
+                          <tr className="exp-detail-row" id={`exp-${u.id}`}><td colSpan={7}>
                             <FamilyRename u={u} />
                             {u.members.length > 1 ? (
                               <>
@@ -371,7 +422,7 @@ export default function ExperimentsView() {
             </div>
           )}
 
-          {kindTab === "experiment" && <><AccuracyCard /><Learned experiments={experiments} /></>}
+          {(kindTab === "experiment" || kindTab === "alle") && filter === "alle" && needle.length < 2 && <><AccuracyCard /><Learned experiments={experiments} /></>}
         </>
       )}
     </>

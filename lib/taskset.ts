@@ -1,5 +1,6 @@
 // Van ruwe data naar de takenlijst. Gedeeld door het dashboard (browser) en de Claude-koppeling
 // (server), zodat beide precies dezelfde taken, prioriteiten en kolommen zien.
+import { seoTier } from "./order"
 import { canonicalQueries, mergeRows } from "./queryNorm"
 import type { AdviceRecord, DataCheck, Experiment, GscRow, Signal, Streak, Task } from "./types"
 import type { PageRow } from "./pages"
@@ -48,8 +49,10 @@ export function signalsFrom(d: TaskInputs, ctrModel: CtrModel): Signal[] {
   return signals.map(sg => { const v = sg.query ? canon.get(sg.query)?.variants : undefined; return v && v.length > 1 ? { ...sg, variants: v } : sg })
 }
 
+// Eerst het niveau (technische blokkade > meetfout > bijna pagina 1 > groei > nieuwe kans > weinig vraag,
+// zie lib/order.ts), dan prioriteit, dan score
 export function sortByPriority(a: Task, b: Task) {
-  return PRIORITY_ORDER[a.signal.priority] - PRIORITY_ORDER[b.signal.priority] || b.signal.score - a.signal.score
+  return seoTier(a.signal) - seoTier(b.signal) || PRIORITY_ORDER[a.signal.priority] - PRIORITY_ORDER[b.signal.priority] || b.signal.score - a.signal.score
 }
 
 export function groupTasks(tasks: Task[]) {

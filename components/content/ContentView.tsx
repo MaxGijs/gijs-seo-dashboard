@@ -12,7 +12,7 @@ import { Alert, Badge, EmptyState, PageHeader, Skeleton, type StatusTone } from 
 import { num, pct } from "@/lib/format"
 import {
   type CapacityMode, type ContentIdea, type IdeaStatus, type Origin, ANGLE_META, CAPACITY_META, effectiveScore, IMPACT_META,
-  ORIGIN_META, STATUS_META, serviceLabel,
+  ORIGIN_META, PROOF_META, STATUS_META, serviceLabel,
 } from "@/lib/content/model"
 import AddIdeaDialog from "./AddIdeaDialog"
 import ContentMergeDialog from "./ContentMergeDialog"
@@ -94,6 +94,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
           {idea.impact && idea.impact !== "overig" && <Badge tone="neutral">{IMPACT_META[idea.impact].label}</Badge>}
           {idea.status === "gepubliceerd" && <Badge tone="neutral">{contentTypeLabel(idea)}</Badge>}
           {idea.status !== "gepubliceerd" && idea.insight?.overlap && idea.insight.overlap.action !== "nieuw" && <Badge tone={idea.insight.overlap.newArticle === "nee" ? "warning" : "neutral"} title={idea.insight.overlap.motivation}>{ACTION_SHORT[idea.insight.overlap.action]}</Badge>}
+          {idea.status === "nieuw" && idea.insight?.proof === "te-weinig" && <Badge tone="warning" title={PROOF_META["te-weinig"].text}>Te weinig bewijs</Badge>}
           {idea.insight && <Badge tone={["A", "B", "C", "D", "E", "F"].includes(idea.insight.kind) ? "info" : "warning"} title={CATEGORY_META[idea.insight.kind]?.label}>{CATEGORY_META[idea.insight.kind]?.short}</Badge>}
           <Badge tone="neutral">{serviceLabel(idea.service)}</Badge>
           {idea.regions.length > 0 && <Badge tone="info">{idea.regions.map(r => r[0].toUpperCase() + r.slice(1)).join(", ")}</Badge>}

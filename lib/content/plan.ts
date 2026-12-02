@@ -47,7 +47,8 @@ export function metricValue(e: Eval | undefined | null, goal: ContentGoal): numb
   if (goal === "seo-groei") return e.clicks
   if (!e.ga4) return null
   if (goal === "bereik") return e.ga4.views
-  return (e.ga4.measurement === "ok" ? e.ga4.requests || 0 : 0) + (e.ga4.contacts || 0)
+  // Alleen definitieve aanvragen (lead_created als key event); contactformulieren tellen niet
+  return e.ga4.measurement === "ok" ? e.ga4.requests || 0 : null
 }
 
 type IdeaLite = Pick<ContentIdea, "id" | "status" | "evals" | "service" | "origin" | "published_at"> & { advice?: ContentIdea["advice"] }
@@ -149,8 +150,8 @@ export function planVerdict(idea: IdeaLite & Pick<ContentIdea, "success_plan">, 
     return { label: "Nog te vroeg", tone: "neutral", reasons: [...reasons, ...(extended ? ["Na 28 dagen waren er te weinig vertoningen en bezoekers voor een betrouwbaar oordeel; de meting loopt door tot 56 dagen."] : []), due && due > today ? `Het oordeel volgt rond ${due}.` : "De meting is nog niet binnen; die komt met de nachtelijke meting."] }
   }
   const v = metricValue(e, p.goal)
-  if (v === null || (p.goal === "aanvragen" && e.ga4?.measurement !== "ok" && !(e.ga4?.contacts))) {
-    return { label: "Meetmethode ontbreekt", tone: "warning", reasons: [...reasons, p.goal === "aanvragen" ? "De meting van aanvragen in GA4 werkt nog niet goed; een nul zou hier niets zeggen." : "GA4 kon voor deze periode niet worden gelezen."] }
+  if (v === null || (p.goal === "aanvragen" && e.ga4?.measurement !== "ok")) {
+    return { label: "Meetmethode ontbreekt", tone: "warning", reasons: [...reasons, p.goal === "aanvragen" ? "Mogelijke aanvragen — meting wordt gecontroleerd: lead_created is nog niet definitief, dus geen oordeel (een nul of voorlopig aantal zou hier niets zeggen)." : "GA4 kon voor deze periode niet worden gelezen."] }
   }
   reasons.push(`Gemeten: ${v} ${g.unit}.`)
   if (med !== null) reasons.push(`Vergelijkbare artikelen (${comps.length}): mediaan ${Math.round(med)} ${g.unit}${free ? ` (dit artikel zit ${v > med * 1.2 ? "erboven" : v < med * 0.8 ? "eronder" : "rond het midden"})` : ""}.`)

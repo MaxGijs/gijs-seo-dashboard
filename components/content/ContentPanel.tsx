@@ -30,7 +30,7 @@ import {
 } from "@/lib/content/model"
 import { buildBriefing, lessonsFrom, styleGuideFrom } from "@/lib/content/briefing"
 import { buildRelevancePrompt } from "@/lib/content/relevance"
-import { briefingNotes, learnFromFeedback, previewNote } from "@/lib/content/feedback"
+import { briefingNotes, CONCEPT_REASONS, learnFromFeedback, previewNote, REASONS, reasonTag } from "@/lib/content/feedback"
 import { coverageFor, coverageText, coverDocs } from "@/lib/content/coverage"
 import { effortForIdea } from "@/lib/effort"
 import { ago, scoreTone } from "./ContentView"
@@ -659,6 +659,14 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                   <span className="field-hint">{dupGuess ? <>Vult <b>{dupGuess}</b> in; pas het pad aan als het om een andere pagina gaat.</> : <>Vul daarna het pad van de pagina in, bijvoorbeeld /kennis/….</>} Hetzelfde nieuws wordt dan niet opnieuw voorgesteld.</span>
                 </div>
               )}
+              {mode === "reject" && (
+                <div className="reason-pick" role="group" aria-label="Oorzaak">
+                  <span className="field-hint" style={{ margin: 0 }}>Oorzaak (hier leert het dashboard van):</span>
+                  {CONCEPT_REASONS.map(c => { const t = reasonTag(c), on = tags.includes(t); return (
+                    <button type="button" key={c} className={`chip chip-sm${on ? " is-active" : ""}`} aria-pressed={on} onClick={() => setTags(on ? tags.filter(x => x !== t) : [...tags, t])}>{REASONS[c].label}</button>
+                  ) })}
+                </div>
+              )}
               <textarea id="cp-reason" className="textarea" rows={mode === "reject" ? 5 : 3} value={note} onChange={e => setNote(e.target.value)}
                 placeholder={mode === "reject" ? "Bijvoorbeeld: gaat over een rechtszaak tegen ondernemers, niet over een keuze die huiseigenaren maken. Er is ook geen echte zoekvraag naar." : "Toelichting"} />
               {mode === "reject" && notePreview && (notePreview.reasons.length > 0 || notePreview.topics.length > 0) && (
@@ -669,9 +677,9 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                 </div>
               )}
               {mode === "reject" && note.trim().length > 15 && notePreview && !notePreview.reasons.length && !notePreview.topics.length && (
-                <p className="field-hint">Het dashboard herkent hier (nog) geen vaste reden in. Je toelichting wordt wel bewaard en meegegeven bij volgende relevantie-checks.</p>
+                <p className="field-hint">Het dashboard herkent hier (nog) geen vaste oorzaak in. Kies hierboven de oorzaak, dan leert het er wel van. Eén afwijzing is een voorstel; pas bij twee vergelijkbare afwijzingen met dezelfde oorzaak (of na bevestiging bij Wat hebben we geleerd?) verandert de score. Terug te draaien en gelogd.</p>
               )}
-              <p className="field-hint" style={{ marginTop: 6 }}>Of kies een snelle reden (optioneel):</p>
+              <p className="field-hint" style={{ marginTop: 6 }}>{mode === "reject" ? "Overige kenmerken (optioneel):" : "Of kies een snelle reden (optioneel):"}</p>
               <Tags value={tags} onChange={setTags} />
               <div className="inline-form-actions">
                 <button className="btn btn-ghost btn-sm" onClick={() => setMode(null)}>Annuleren</button>

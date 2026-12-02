@@ -408,8 +408,8 @@ export function buildSignals(input: SignalInput, ctrModel?: CtrModel): Signal[] 
   // Score en prioriteit. Prioriteit is relatief: de beste kansen in jóuw huidige data,
   // gewogen naar verwachte winst, bewijskracht, urgentie en zoekintentie (zakelijke waarde).
   const scored = [
-    // Technische blokkades eerst, op volgorde van omvang
-    ...techDrafts.map(d => ({ ...d, ...EFFORT_RISK.techniek, score: 10000 + (d.tech?.check ? (d.tech.check.severity === "error" ? 50 : 5) : d.tech?.pages.length || 0) })),
+    // Technische blokkades eerst (op omvang), dan meetfouten (lib/order.ts)
+    ...techDrafts.map(d => ({ ...d, ...EFFORT_RISK.techniek, score: d.tech?.check ? 10000 + (d.tech.check.severity === "error" ? 50 : 5) : 20000 + (d.tech?.pages.length || 0) })),
     ...drafts.map(d => {
       const intentWeight = INTENT_META[d.intent || "informatief"].weight
       // Al opgelost: blijft zichtbaar als "controleer en sluit", maar telt niet mee in de wachtrij

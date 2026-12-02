@@ -13,25 +13,25 @@ export type ReasonCode = "koppeling" | "doelgroep" | "bedrijfsnieuws" | "zoekvra
 
 export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effect: string; applies: boolean }> = {
   koppeling: {
-    label: "Verkeerd gekoppeld nieuws (fout van het systeem)",
+    label: "Bron en content niet gekoppeld",
     pattern: /verkeerd gekoppeld|verkeerde koppeling|verzonnen koppeling|(heeft|hebben) (toch )?(niks|niets) (met|te maken)|gaat over (een )?(voetbal|sport|zorgpremie)|niet over verduurzaming|niets met (subsidie|verduurzam|woning)/i,
-    effect: "Geen voorkeur: het nieuws hoorde niet bij deze kans. Telt niet mee voor de dienst of voor onderwerpen; er wordt niets van geleerd over wat jullie wel of niet willen.",
+    effect: "Fout van het systeem, geen voorkeur: de bron hoorde niet bij de voorgestelde titel. De relevantiecontrole wijst dit voortaan automatisch af (bron en titel). Telt niet mee voor de dienst of voor onderwerpen.",
     applies: false,
   },
   doelgroep: {
-    label: "Geen aankoopbeslissing of verkeerde doelgroep",
+    label: "Verkeerde doelgroep",
     pattern: /(aankoop|koop)beslissing|nieuwszoekers?|gedupeerd|verkeerde doelgroep|niet voor (huis|woning)eigenaren|huurders|installateurs|ondernemers|conversie(kans)?|energiescan (wil(len)? )?aanvragen|commerci[ëe]le (zoek)?intentie|geen klant(en)?|trekt (vooral )?(de )?verkeerde/i,
     effect: "Nieuwe kansen over hetzelfde soort onderwerp (zelfde herkomst en soort gevolgen) krijgen een lagere score.",
     applies: true,
   },
   bedrijfsnieuws: {
-    label: "Bedrijfsnieuws, geen adviesonderwerp",
+    label: "Zakelijk of juridisch incident",
     pattern: /faillis|failliet|curator|(miljoenen)?claim|rechtszaak|rechter|aanklacht|aangeklaagd|fraude|overname|aandeelhouder|beursgang|bedrijfsnieuws|nieuwsforum|nieuwssite|geen advies(onderwerp|vraag)|adviesbureau/i,
     effect: "Nieuwe nieuwskansen over faillissementen, claims, rechtszaken of overnames krijgen een lagere score, bij elke dienst. Het onderwerp zelf (bijvoorbeeld zonnepanelen) blijft gewoon relevant.",
     applies: true,
   },
   zoekvraag: {
-    label: "Geen echte zoekvraag",
+    label: "Onvoldoende zoekvraag",
     pattern: /zoekvraag|zoekvolume|vertoningen|belangstelling|weinig (op )?gezocht|niemand zoekt|andere zoekvragen|search console/i,
     effect: "Nieuwe kansen zonder eigen zoekvraag (minder dan 10 vertoningen) krijgen een lagere score.",
     applies: true,
@@ -55,7 +55,7 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
     applies: false,
   },
   dubbel: {
-    label: "Bestaat al op de site",
+    label: "Bestaande pagina",
     pattern: /bestaat al|al (een|onze|ons) (pagina|artikel|kennispagina|subsidiecheck|tool|rekenhulp)|staat al (op de (site|website)|online)|al op de (site|website)|al (eerder )?(geschreven|gepubliceerd|behandeld)|al behandeld in|bestaande (pagina|artikel|kennispagina)|overlap|dubbel/i,
     effect: "Nieuws dat inhoudelijk op deze kans lijkt, wordt niet opnieuw als nieuw artikel voorgesteld: hetzelfde nieuws via een andere bron wordt bij de bestaande kans gevoegd, een verwant onderwerp wordt \"bestaande pagina bijwerken\".",
     applies: true,
@@ -67,13 +67,13 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
     applies: false,
   },
   klantprobleem: {
-    label: "Nieuws zonder klantprobleem",
-    pattern: /geen (klant)?(probleem|vraag)|zonder (klant)?(probleem|vraag)|niet (het )?probleem van|geen concrete (keuze|vraag)|alleen nieuws|puur nieuws/i,
+    label: "Geen probleem of aankoopvraag van een particuliere woningeigenaar",
+    pattern: /geen (klant)?(probleem|vraag)|zonder (klant)?(probleem|vraag)|geen aankoop(vraag)?|niet (het )?probleem van|geen concrete (keuze|vraag)|alleen nieuws|puur nieuws/i,
     effect: "Nieuwe kansen die alleen uit nieuws bestaan, zonder vraag of probleem van de woningeigenaar, krijgen een lagere score.",
     applies: true,
   },
   voorstel: {
-    label: "Regelgeving is slechts een voorstel",
+    label: "Voorstel, geen vastgesteld beleid",
     pattern: /(slechts|alleen|nog) (een )?voorstel|nog niet (vastgesteld|besloten|definitief)|ambtelijk|geen (vastgesteld|definitief) (beleid|besluit)|plannen van het kabinet/i,
     effect: "Nieuwe kansen over regels of subsidies die nog een voorstel zijn, krijgen een lagere score.",
     applies: true,
@@ -103,6 +103,13 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
     applies: false,
   },
 }
+
+// De vaste oorzaken waarop het dashboard leert (conceptueel, niet op losse woorden). In het afwijsformulier
+// zijn ze direct te kiezen; ze worden ook herkend in een eigen toelichting.
+export const CONCEPT_REASONS: ReasonCode[] = ["doelgroep", "klantprobleem", "bedrijfsnieuws", "koppeling", "dubbel", "voorstel", "zoekvraag"]
+export const REASON_TAG = "reden:"
+export const reasonTag = (code: ReasonCode) => `${REASON_TAG}${code}`
+const tagReasons = (tags: (string | undefined)[]) => tags.filter((t): t is string => !!t && t.startsWith(REASON_TAG)).map(t => t.slice(REASON_TAG.length) as ReasonCode).filter(c => c in REASONS)
 
 // Woorden die nooit als "onderwerp dat niet past" gelden: diensten van Gijs en algemene termen
 const NEVER_RAW = [
@@ -185,8 +192,11 @@ export function learnFromFeedback(ideas: IdeaLike[], ignore: Set<string> = new S
   const okStems = new Set(ideas.filter(i => i.status !== "afgewezen").flatMap(i => words(ideaText(i)).map(stem)))
   for (const i of ideas.filter(x => x.status === "afgewezen")) {
     const note = noteOf(i)
-    if (!note) continue
-    const r = readNote(note, ideaText(i), i.title)
+    const chosen = tagReasons((i.feedback || []).map(f => f.tag))
+    if (!note && !chosen.length) continue
+    const r = note ? readNote(note, ideaText(i), i.title) : { reasons: [], topics: [] } as ReadNote
+    // Gekozen redenen tellen altijd; herkende redenen uit de tekst komen erbij
+    for (const code of chosen) if (!r.reasons.some(x => x.code === code)) r.reasons.push({ code, quote: `Gekozen reden: ${REASONS[code].label.toLowerCase()}${note ? `. ${note.length > 160 ? note.slice(0, 157) + "…" : note}` : ""}` })
     for (const { code, quote } of r.reasons) {
       if (ignore.has(`reden|${code}`)) continue
       const cur = out.reasons.get(code) || { n: 0, quotes: [], impacts: new Set<string>(), origins: new Set<string>() }
@@ -211,6 +221,7 @@ export const BUSINESS_NEWS = /faillis|failliet|curator|claim|rechtszaak|rechter|
 // Dan telt de afwijzing alleen voor die reden of dat onderwerp, niet voor de hele dienst:
 // "zonnepanelen" blijft relevant als je een claim tegen een zonnepanelenbedrijf afwijst.
 export function explainedRejection(i: IdeaLike): boolean {
+  if (tagReasons((i.feedback || []).map(f => f.tag)).some(c => c !== "dubbel")) return true
   const note = noteOf(i)
   if (!note) return false
   const r = readNote(note, ideaText(i), i.title)
@@ -240,7 +251,8 @@ export function feedbackEffects(l: Learned | undefined, d: { subject: string; su
   if (!l) return { matches, actWeight }
   const text = new Set(words(`${d.subject} ${d.summary || ""}${d.origin === "handmatig" ? ` ${d.whyNow || ""}` : ""}`).map(stem))
   const ids = (q: { id: string }[]) => [...new Set(q.map(x => x.id))]
-  for (const [st, t] of l.topics) if (text.has(st)) matches.push({ label: `onderwerp "${t.word}"`, ids: ids(t.quotes) })
+  // Losse woorden (onderwerpen) zijn alleen ter informatie: het dashboard leert op oorzaken, niet op woorden
+  void text
   const news = d.origin === "actualiteit" || d.origin === "trend"
   const r = l.reasons
   const doel = r.get("doelgroep")
@@ -280,14 +292,13 @@ export function feedbackLessons(l: Learned): Lesson[] {
     })
   }
   for (const [st, t] of l.topics) {
-    const f = factorFor(t.n)
     out.push({
       key: `feedback|onderwerp|${st}`, source: "feedback",
-      title: `Onderwerp "${t.word}" past niet bij Gijs — ${t.n}× afgewezen`,
+      title: `Woord "${t.word}" in ${t.n} afgewezen ${t.n === 1 ? "kans" : "kansen"} (ter informatie)`,
       conclusion: `Uit je feedback: “${t.quotes[0].quote}”`,
       evidence: { n: t.n, reasons: t.quotes.map(q => q.quote), items: t.quotes.map(q => ({ id: q.id, title: q.title })) },
       confidence: conf(t.n),
-      effect: { type: "content-feedback", factor: f, pending: t.n < FEEDBACK_MIN, text: `Nieuwe kansen met "${t.word}" in de titel krijgen een lagere score. Nu ×${nlF(f)}.` },
+      effect: { type: "info", text: `Ter informatie: het dashboard leert niet meer op losse woorden maar op oorzaken (doelgroep, geen klantvraag, zakelijk incident, …). Kies bij een afwijzing de oorzaak; "${t.word}" verlaagt geen scores.` },
     })
   }
   return out

@@ -10,7 +10,7 @@ import type { Item } from "./parse"
 import {
   type Angle, type CapacityMode, type ContentIdea, type Impact, type KeywordRef, type Origin, type Reliability, type SourceRef,
   commercialFor, consistencyIssues, CONTENT_MODEL_VERSION, ctaFor, defaultAngle, formatFor, GENERAL_TERMS, priorityFor,
-  PROVINCES, regionNote, regionsIn, risksFor, SCAN_SERVICE, scoreIdea, SERVICE_TERMS, serviceLabel, servicePage, TITLE_MAX,
+  MIN_DIRECT_IMPRESSIONS, PROVINCES, regionNote, regionsIn, risksFor, SCAN_SERVICE, scoreIdea, SERVICE_TERMS, serviceLabel, servicePage, TITLE_MAX,
 } from "./model"
 import { explainedRejection, feedbackEffects, noteOf, REASONS, type Learned } from "./feedback"
 import { PREFERENCE_MIN } from "@/lib/learning"
@@ -357,6 +357,7 @@ export function buildIdea(d: Draft, ctx: Ctx) {
   ]
   const uncertainty: string[] = []
   if (!demand) uncertainty.push("Geen gemeten zoekvraag: of er genoeg mensen op zoeken is onbekend.")
+  else if (scored.proof !== "voldoende") uncertainty.push(`Minder dan ${MIN_DIRECT_IMPRESSIONS} vertoningen op direct relevante zoekwoorden: te weinig om op te bouwen.`)
   if (!demand && demandIndirect) uncertainty.push("Er is alleen vraag naar verwante onderwerpen; dat zegt weinig over precies deze vraag.")
   if (d.assessment?.proposal) uncertainty.push("De regel of subsidie is nog een voorstel, geen besluit.")
   if (kind === "E") uncertainty.push("Bedragen, voorwaarden en ingangsdatum controleren bij de oorspronkelijke bron.")
@@ -366,7 +367,7 @@ export function buildIdea(d: Draft, ctx: Ctx) {
     question, kind, why: WHY[kind](focus.concepts.filter(c => !["kosten", "subsidie"].includes(c) || kind === "C" || kind === "E")),
     evidence, fit: fitPart.why,
     existing: ovHit ? `${LEVEL_LABEL[ovHit.level]}: ${ovHit.motivation}` : same ? `Ja: "${same.title}"${same.path ? ` (${same.path})` : ""} beantwoordt dezelfde hoofdvraag.` : theme ? `Deels: "${theme.title}"${theme.path ? ` (${theme.path})` : ""} gaat over hetzelfde thema; vul die aan.` : d.coveredBy ? coverageText(d.coveredBy) : warnPage ? `De dienstpagina ${warnPage} is de plek voor deze waarschuwing.` : advice === "bijwerken" && target ? `Bestaande pagina ${target} kan dit dragen.` : "Geen bestaande pagina met dezelfde hoofdvraag gevonden.",
-    uncertainty, demandDirect: demand, demandIndirect,
+    uncertainty, demandDirect: demand, demandIndirect, proof: scored.proof,
     measuredShare: searchPts ? (demandPart.points + (growPart.basis === "gemeten" ? growPart.points : 0)) / searchPts : 0,
     concepts: focus.concepts,
     overlap: ov,

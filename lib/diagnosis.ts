@@ -189,7 +189,7 @@ export function buildDiagnosis(signal: Signal, detail: AdviceDetail | null, ctx:
     case "techniek": {
       const t = signal.tech
       situation = t?.type === "datakwaliteit" && t.check ? `${t.check.what} ${t.check.effect}` : t?.type === "sitemap-fout"
-        ? `${num(t.pages.length)} URL's uit de sitemap geven een foutmelding. Google probeert ze te bezoeken en treft een lege pagina aan. Dat kost crawlbudget en vertrouwen, en de bedoelde pagina's krijgen geen bezoek.`
+        ? `${num(t.pages.length)} URL's uit de sitemap geven een foutmelding. Google probeert ze te bezoeken en krijgt een foutcode. Die bezoeken gaan niet naar de bedoelde pagina's, en een foutpagina kan niet ranken.`
         : `${num(t?.pages.length || 0)} belangrijke pagina's zijn niet geïndexeerd en staan langer live dan de opbouwfase. Zolang Google ze niet opneemt, kunnen ze nergens op ranken.`
       break
     }

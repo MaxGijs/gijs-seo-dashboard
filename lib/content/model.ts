@@ -30,13 +30,14 @@ export const CONTENT_MODEL_VERSION = 3
 // Scoremodel: staat bij elke kans (score_model), zodat duidelijk blijft volgens welk model een score is berekend.
 // v2 = oud model (actualiteit 25, dienst 20, zoekvraag 20, gevolgen 15, commercieel 10, bron 10).
 // v3 = klantvraaggestuurd (klantprobleem 25, aansluiting 20, zoekvraag en groei 20, energiescan 15, meerwaarde 10, actualiteit 5, bron 5).
-export const SCORE_MODEL = "v3.3"
+export const SCORE_MODEL = "v3.4"
 export const SCORE_MODELS: Record<string, string> = {
   v2: "v2 · nieuwsgericht (tot nov 2026)",
   v3: "v3 · klantvraaggestuurd (30 nov 2026)",
   "v3.1": "v3.1 · indeling op de hoofdvraag (30 nov 2026)",
   "v3.2": "v3.2 · overlapcontrole met bestaande content vóór de score (2 dec 2026)",
-  "v3.3": "v3.3 · harde relevantiecontrole en strengere zoekwoordgroepen (vanaf 2 dec 2026)",
+  "v3.3": "v3.3 · harde relevantiecontrole en strengere zoekwoordgroepen (2 dec 2026)",
+  "v3.4": "v3.4 · plafonds: zonder geldige directe zoekvraag max 50, aangenomen commerciële aansluiting max 8 (vanaf 2 dec 2026)",
 }
 // relevance: alleen "direct" telt mee voor de zoekvraag; "indirect" is context. Zonder veld = oud model (alles telde).
 export interface KeywordRef { query: string; impressions: number; clicks: number; position: number | null; relevance?: "direct" | "indirect" | "niet"; why?: string }
@@ -47,7 +48,8 @@ export interface Insight {
   relevance?: { points: number; max: number }
   mainQuery?: { query: string; impressions: number } | null   // exacte hoofdzoekvraag
   variants?: string[]                                      // varianten met dezelfde intentie
-  basisShare?: { gemeten: number; afgeleid: number; aangenomen: number }   // % van de score per basis        // relevantie van de klantvraag, los van de noodzaak van nieuwe content
+  basisShare?: { gemeten: number; afgeleid: number; aangenomen: number }   // % van de score per basis
+  proof?: Proof                                            // genoeg bewijs? (< 10 directe vertoningen = te weinig, tenzij sterk nieuws)
   question: string                // klantvraag
   kind: import("./customer").Kind // soort vraag (A–F, nieuws, reparatie, buiten)
   why: string                     // waarom relevant: welk probleem, investering of beslissing
@@ -60,6 +62,15 @@ export interface Insight {
   measuredShare: number           // deel van de zoekvraagscore dat op gemeten data berust (0–1)
   concepts: string[]
 }
+export type Proof = "voldoende" | "te-weinig" | "sterk-nieuws"
+export const PROOF_META: Record<Proof, { label: string; text: string }> = {
+  voldoende: { label: "Voldoende bewijs", text: "Minstens 10 vertoningen op direct relevante zoekwoorden (28 dagen)." },
+  "te-weinig": { label: "Te weinig bewijs", text: "Minder dan 10 vertoningen op direct relevante zoekwoorden en geen sterk nieuws: een onderzoeksrichting, geen bewezen kans." },
+  "sterk-nieuws": { label: "Onderbouwd door sterk nieuws", text: "Weinig gemeten zoekvraag, maar recent nieuws uit een betrouwbare bron met een concrete vraag voor de woningeigenaar." },
+}
+export const MIN_DIRECT_IMPRESSIONS = 10
+export const ASSUMED_SCAN_MAX = 8   // aangenomen commerciële aansluiting: hooguit 8 van de 15 punten tot er conversiedata is
+
 export interface Feedback { tag: string; note?: string; at: string; by?: string }
 export interface Ga4Eval { views: number; users: number; engagementSec: number | null; landingSessions: number; requests: number | null; contacts?: number | null; scrolled?: number | null; ctaClicks?: number | null; measurement: string }
 export interface Eval {
@@ -372,7 +383,13 @@ export interface ScoreInput {
 const REL5: Record<Reliability, number> = { overheid: 5, voorlichting: 5, "eigen-data": 5, vakmedia: 4, medewerker: 4, kalender: 3, nieuws: 3, web: 2 }
 
 // Scoremodel v3: relevantie voor Gijs weegt zwaarder dan de publicatiedatum van nieuws.
-export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; factors: string[] } {
+export function proofOf(i: Pick<ScoreInput, "demand" | "origin" | "kind" | "reliability" | "ageDays">): Proof {
+  if (i.demand >= MIN_DIRECT_IMPRESSIONS) return "voldoende"
+  const news = i.origin === "actualiteit" || i.origin === "trend"
+  return news && ["A", "B", "C", "D", "E", "F"].includes(i.kind) && REL5[i.reliability] >= 4 && i.ageDays !== null && i.ageDays <= 30 ? "sterk-nieuws" : "te-weinig"
+}
+
+export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; factors: string[]; proof: Proof } {
   const parts: ScorePart[] = []
   const news = i.origin === "actualiteit" || i.origin === "trend"
 
@@ -404,8 +421,10 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
   parts.push({ label: "Groeipotentieel", points: grow, max: 6, why: growWhy, basis: growBasis })
 
   // 5. Kans op relevante energiescanaanvragen (15): aanname tot er conversiedata per onderwerp is
+  // Aangenomen, niet gemeten: daarom beperkt tot ASSUMED_SCAN_MAX punten
   const sc = scanChance(i.kind, i.concepts)
-  parts.push({ label: "Kans op energiescanaanvraag", points: sc.points, max: 15, why: `${sc.text} (Aanname: er zijn nog geen conversiecijfers per onderwerp.)`, basis: "aangenomen" })
+  const scPts = Math.min(sc.points, ASSUMED_SCAN_MAX)
+  parts.push({ label: "Kans op energiescanaanvraag", points: scPts, max: 15, why: `${sc.text} Aanname, niet gemeten: er zijn nog geen conversiecijfers per onderwerp, dus hooguit ${ASSUMED_SCAN_MAX} van de 15 punten${sc.points > scPts ? ` (zonder die grens ${sc.points})` : ""}.`, basis: "aangenomen" })
 
   // 6. Unieke inhoudelijke meerwaarde (10)
   const cov = i.coverage || "geen"
@@ -440,6 +459,8 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
   if (ovm?.cap != null) capAt(ovm.cap, i.overlap!.action === "monitoren" ? "de vraag wordt al beantwoord; de actie is monitoren, geen nieuw artikel" : i.overlap!.action === "consolideren" ? "twee bestaande pagina's beantwoorden dezelfde vraag; eerst de overlap oplossen" : "de vraag staat al op een bestaande pagina; de actie is die pagina verbeteren")
   if (i.proposal) capAt(60, "de regelgeving is nog een voorstel")
   if (i.origin === "groei" && !i.demand) capAt(60, "vroeg signaal van een groeiend artikel zonder gemeten zoekvraag: een onderzoeksrichting, geen bewezen kans")
+  // Geen geldige directe zoekvraag (minder dan 10 vertoningen): hooguit 50, ook bij sterk nieuws
+  if (i.demand < MIN_DIRECT_IMPRESSIONS) capAt(50, i.demand ? `minder dan ${MIN_DIRECT_IMPRESSIONS} vertoningen op direct relevante zoekwoorden (${i.demand}): te weinig bewijs` : "geen geldige directe zoekvraag")
   const cap = CAPACITY_META[i.capacity]
   if (cap.factor !== 1) { score *= cap.factor; factors.push(`Capaciteit: ${cap.label.toLowerCase()} (×${cap.factor.toLocaleString("nl-NL")})`) }
   if (i.rejectedSimilar > 0) {
@@ -448,7 +469,7 @@ export function scoreIdea(i: ScoreInput): { score: number; parts: ScorePart[]; f
     const why = i.feedback?.reasons.length ? `; uit je feedback: ${i.feedback.reasons.join(", ")}` : " voor deze dienst"
     factors.push(`Lijkt op ${i.rejectedSimilar} eerder afgewezen ${i.rejectedSimilar === 1 ? "kans" : "kansen"}${why} (×${f.toFixed(2).replace(".", ",")})`)
   }
-  return { score: Math.round(score), parts, factors }
+  return { score: Math.round(score), parts, factors, proof: proofOf(i) }
 }
 
 export function effectiveScore(i: Pick<ContentIdea, "score" | "score_override">) {

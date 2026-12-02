@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { Compass, ListChecks, Target, TrendingUp } from "lucide-react"
+import { AlertTriangle, Compass, ListChecks, Target, TrendingUp } from "lucide-react"
+import { seoTier, TIER_LABEL } from "@/lib/order"
+import { columnOf } from "@/lib/workflow"
 import { useWorkspace } from "@/lib/workspace"
 import { useContentIdeas } from "@/lib/content/useContent"
 import { buildSiteAdvice, siteState, type AdviceKind, type SiteAdvice } from "@/lib/siteadvice"
@@ -31,6 +33,8 @@ export default function SiteAdviceView() {
     if (el) { el.scrollIntoView({ block: "start" }); el.classList.add("is-flash") }
   }, [advice.length])
   const trend = st.prev ? (st.imp - st.prev) / st.prev : null
+  const blockers = useMemo(() => tasks.filter(t => t.signal.kind === "techniek" && ["beoordelen", "gepland", "uitvoering"].includes(columnOf(t.status)) && !t.signal.reminder)
+    .sort((a, b) => seoTier(a.signal) - seoTier(b.signal) || b.signal.score - a.signal.score), [tasks])
 
   return (
     <>
@@ -48,6 +52,19 @@ export default function SiteAdviceView() {
       )}
       {!loading && st.young.length > 0 && <p className="field-hint" style={{ marginTop: -12, marginBottom: 20 }}>In opbouw (minder dan 8 weken live): {st.young.join(", ")}. Daar beoordeelt het advies alleen de basis, nog geen prestaties.</p>}
 
+      {/* Technische blokkades en meetfouten gaan vóór elk inhoudelijk advies (zelfde volgorde als Vandaag en Mijn taken) */}
+      {!loading && blockers.length > 0 && (
+        <section className="card card-pad" aria-labelledby="sa-first" style={{ marginBottom: 20, borderLeft: "3px solid var(--error)" }}>
+          <h2 className="card-title" id="sa-first"><AlertTriangle aria-hidden />Eerst oplossen</h2>
+          <p className="card-sub" style={{ marginTop: 2 }}>Zolang deze openstaan, leveren inhoudelijke optimalisaties minder op of zijn ze niet goed te meten.</p>
+          <ul className="sa-first">
+            {blockers.map(t => (
+              <li key={t.key}><Badge tone={seoTier(t.signal) === 0 ? "error" : "warning"}>{TIER_LABEL[seoTier(t.signal)]}</Badge> <button className="link-btn" onClick={() => openTask(t.key)}>{t.signal.headline}</button></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {loading ? <Skeleton height={240} /> : advice.length === 0 ? (
         <div className="card"><EmptyState icon={<Compass />} title="Geen siteadvies op dit moment"
           text="Er is geen patroon dat groot genoeg is voor een advies over de hele site. Losse adviezen staan in Mijn taken." /></div>
@@ -56,7 +73,7 @@ export default function SiteAdviceView() {
           {advice.map((a, i) => <AdviceCard key={a.key} a={a} rank={i + 1} openTask={openTask} taskTitle={k => { const t = tasks.find(x => x.key === k); return t ? (t.signal.query ? `"${t.signal.query}"` : t.signal.headline) : k }} ideaTitle={id => ideas?.find(x => x.id === id)?.title || "Contentkans"} />)}
         </div>
       )}
-      <p className="field-hint" style={{ marginTop: 16 }}>Volgorde: geschatte winst in klikken, plus voorrang voor de basis (indexering, regio's in opbouw), gewogen naar zekerheid. Schattingen zijn indicatief; de metingen na 14, 28 en 56 dagen laten zien wat het echt oplevert.</p>
+      <p className="field-hint" style={{ marginTop: 16 }}>Volgorde: eerst technische blokkades en meetfouten (hierboven), dan de adviezen op geschatte winst in klikken, plus voorrang voor de basis (indexering, regio's in opbouw), gewogen naar zekerheid. Schattingen zijn indicatief; de metingen na 14, 28 en 56 dagen laten zien wat het echt oplevert.</p>
     </>
   )
 }

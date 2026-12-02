@@ -547,7 +547,7 @@ export async function readDashboard(q: DashboardQuery, fresh = false): Promise<D
   if (store.sitemapErrors > 0) warnings.push({
     id: "sitemap", severity: store.sitemapErrors >= 10 ? "error" : "warning",
     what: `${store.sitemapErrors} sitemap-URL's geven een foutmelding.`,
-    effect: "Google krijgt pagina's aangeboden die niet bestaan; die pagina's kunnen niet ranken en het vertrouwen in de sitemap daalt.",
+    effect: "Google krijgt via de sitemap URL's aangeboden die een foutcode geven. Die URL's kunnen niet ranken en Google besteedt bezoeken aan pagina's die niet bestaan in plaats van aan de bedoelde pagina's.",
     action: "Herstel de pagina's of haal ze uit de sitemap. Bekijk de lijst in de pagina-audit.",
     urgency: store.sitemapErrors >= 10 ? "Hoog: deze week oplossen" : "Middel",
     href: "/analyses?tab=audit",

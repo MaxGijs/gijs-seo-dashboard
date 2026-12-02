@@ -1,3 +1,4 @@
+import { CONCEPT_REASONS, reasonTag } from "@/lib/content/feedback"
 import { typesForMeasure, type ContentType } from "@/lib/content/contentType"
 import { isPageUpdate } from "@/lib/content/update"
 import { latestAttachmentText } from "@/lib/server/readdoc"
@@ -36,7 +37,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 
   const feedbackFrom = (tags: unknown, note?: unknown) => {
-    const list = Array.isArray(tags) ? tags.filter((t): t is string => (FEEDBACK_TAGS as readonly string[]).includes(t)) : []
+    // Vaste tags, plus de oorzaken waarop het dashboard leert ("reden:doelgroep", …)
+    const list = Array.isArray(tags) ? tags.filter((t): t is string => (FEEDBACK_TAGS as readonly string[]).includes(t) || CONCEPT_REASONS.some(c => t === reasonTag(c))) : []
     const n = note ? String(note).slice(0, 1000) : undefined
     return [...list.map(tag => ({ tag, note: n, at: now, by: who })), ...(!list.length && n ? [{ tag: "opmerking", note: n, at: now, by: who }] : [])]
   }
