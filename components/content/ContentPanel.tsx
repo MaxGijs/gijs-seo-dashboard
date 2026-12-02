@@ -4,6 +4,7 @@ import PageBehavior from "@/components/panel/PageBehavior"
 import Attachments from "@/components/Attachments"
 import ContentMergeSection from "./ContentMergeSection"
 import { CustomerInsight, KeywordRelevance } from "./CustomerInsight"
+import { WAIT_NOTE } from "@/lib/content/measuring"
 import { CONTENT_TYPES, contentTypeLabel, contentTypeOf, OTHER_SUGGESTIONS, typesForMeasure, type ContentType } from "@/lib/content/contentType"
 import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, suggestGoal, suggestThreshold, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
@@ -221,6 +222,13 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
             </div>
           )}
           {/* Wat het systeem zelf deed, en hoe je het terugdraait */}
+          {idea.status === "later" && idea.decision_note?.startsWith(WAIT_NOTE) && (
+            <div className="psec covered" style={{ paddingBottom: 0 }}>
+              <Alert tone="info" title={`Wacht op een lopende meting${idea.due_date ? ` (tot ${dateNl(idea.due_date)})` : ""}`}>
+                {idea.decision_note.slice(WAIT_NOTE.length).trim()} Veranderd: de status ging naar Later; verder is er niets aangepast.
+              </Alert>
+            </div>
+          )}
           {idea.status === "verlopen" && (
             <div className="psec covered" style={{ paddingBottom: 0 }}>
               <Alert tone="info" title="Het systeem heeft deze kans gearchiveerd"

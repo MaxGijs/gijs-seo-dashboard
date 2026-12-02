@@ -100,6 +100,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
           {production && <Badge tone="success" dot>{STATUS_META[idea.status].label}</Badge>}
           {idea.covered_by && !production && idea.status !== "verlopen" && <Badge tone="warning">Staat al op de site</Badge>}
           {idea.status === "verlopen" && <Badge tone="neutral" title={idea.decision_note || undefined}>Automatisch gearchiveerd</Badge>}
+          {idea.status === "later" && idea.decision_note?.startsWith("Wacht op meting:") && <Badge tone="info" title={idea.decision_note}>Wacht op meting{idea.due_date ? ` tot ${new Date(idea.due_date + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}` : ""}</Badge>}
         </span>
         {merged.length > 0 && <span className="merged-banner"><Layers aria-hidden />Samengevoegd · {merged.length + 1} ideeën, één artikel</span>}
         <span className="idea-title">{idea.title}</span>

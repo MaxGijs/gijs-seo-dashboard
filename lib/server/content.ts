@@ -21,6 +21,8 @@ import { ageOf, buildIdea, type Ctx, dayMs, type Draft, newsDraft, type Place, s
 import { assessNews, type NewsAssessment } from "@/lib/content/customer"
 import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/lib/content/questions"
 import { SCORE_MODEL } from "@/lib/content/model"
+import { normPage } from "@/lib/paths"
+import { measuringPages, waitNote, waitsFor, WAIT_NOTE, type MeasureWindow } from "@/lib/content/measuring"
 import { prettySlug } from "@/lib/pages"
 import { freshnessDrafts, type NewsRef } from "@/lib/content/freshness"
 import { readPageFacts, readSitePages, refreshPageFacts } from "./freshness"
@@ -282,6 +284,34 @@ export async function scanContent() {
     }
   }
 
+  // 1-meting. Wat wordt er nu gemeten? Een kans die zo'n pagina raakt, wordt pas na de eindmeting een kans.
+  const { data: pubs } = await sb.from("content_ideas").select("id, title, published_url, published_at, advice, target_page, evals, origin, success_plan").eq("status", "gepubliceerd").not("published_at", "is", null)
+  const { data: exps } = await sb.from("seo_experiments").select("*").is("outcome", null)
+  const measuring = measuringPages((pubs || []) as any[], (exps || []) as any[])
+  const wachtOpMeting: string[] = []
+  // Kansen die wachtten op een meting die nu klaar is: terug naar "nieuw" en opnieuw berekenen
+  const today0 = new Date().toISOString().slice(0, 10)
+  const { data: waiting } = await sb.from("content_ideas").select("id, due_date, decision_note").eq("status", "later").like("decision_note", `${WAIT_NOTE}%`)
+  let terugNaMeting = 0
+  for (const w of waiting || []) {
+    if (w.due_date && w.due_date > today0) continue
+    await sb.from("content_ideas").update({ status: "nieuw", due_date: null, decision_note: null, score_model: "wacht-op-meting" }).eq("id", w.id)
+    ctx.existing = ctx.existing.map(e => (e.id === w.id ? { ...e, status: "nieuw" } : e))
+    terugNaMeting++
+  }
+  // Openstaande kans die niemand heeft aangeraakt en een gemeten pagina raakt: uitstellen tot na de meting
+  const hold = async (id: string, title: string, w: MeasureWindow, extra: Record<string, unknown> = {}) => {
+    await sb.from("content_ideas").update({ ...extra, status: "later", due_date: w.until, decision_note: waitNote(w) }).eq("id", id)
+    ctx.existing = ctx.existing.map(e => (e.id === id ? { ...e, status: "later" } : e))
+    wachtOpMeting.push(`${title} → ${w.path} (tot ${w.until})`)
+  }
+  // Nieuwe voorstellen die een gemeten pagina raken, worden niet opgeslagen
+  const notMeasured = <T extends { title: string; advice?: string | null; target_page?: string | null; insight?: any }>(rows: T[]) => rows.filter(r => {
+    const w = waitsFor(r, measuring)
+    if (w) wachtOpMeting.push(`${r.title} → ${w.path} (tot ${w.until}, niet voorgesteld)`)
+    return !w
+  })
+
   // 1c. Voorstellen van een oudere rekenregel die nog niemand heeft aangeraakt: op dezelfde plek opnieuw
   //     berekenen met het huidige model. De oude score blijft zichtbaar in score_history (niet stilzwijgend).
   //     Nieuws dat de kritischere nieuwsfilter niet meer haalt, wordt gearchiveerd met de reden erbij.
@@ -314,12 +344,22 @@ export async function scanContent() {
     }
     const b: any = buildIdea(draft, { ...ctx, existing: ctx.existing.filter(e => e.id !== old.id && (e as any).merged_into !== old.id) })
     if ("issues" in b) continue
-    const { error: upErr } = await sb.from("content_ideas").update({
-      keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model, score_history: history,
+    const fields = {
+      keywords: b.keywords, score: b.score, score_parts: b.score_parts, priority: b.priority, insight: b.insight, score_model: b.score_model,
+      score_history: old.score_model === "wacht-op-meting" ? old.score_history || [] : history,
       intent: b.intent, commercial_value: b.commercial_value, reach_value: b.reach_value, advice: b.advice, advice_note: b.advice_note, target_page: b.target_page,
-    }).eq("id", old.id)
+    }
+    const w = !old.owner ? waitsFor(b, measuring) : null
+    if (w) { await hold(old.id, old.title, w, fields); herberekend++; continue }
+    const { error: upErr } = await sb.from("content_ideas").update(fields).eq("id", old.id)
     if (upErr) throw new Error(`herberekenen: ${upErr.message}`)
     herberekend++
+  }
+  // Ook openstaande kansen die al met het huidige model zijn berekend
+  for (const i of (stale || []) as ContentIdea[]) {
+    if (outdated.some(o => o.id === i.id) || i.owner || (i.feedback || []).length) continue
+    const w = waitsFor(i, measuring)
+    if (w) await hold(i.id, i.title, w)
   }
   const rejectedChecks: string[] = []
 
@@ -382,6 +422,7 @@ export async function scanContent() {
     const built = buildIdea(draft, ctx)
     if ("issues" in built) { rejectedChecks.push(`${draft.subject}: ${(built as any).issues.join(" ")}`); continue }
     const row = built
+    if (!notMeasured([row]).length) continue
     const { data: ins, error } = await sb.from("content_ideas").upsert(row, { onConflict: "fingerprint", ignoreDuplicates: true }).select("id, fingerprint, origin, status, service, sources, created_at, title").maybeSingle()
     if (error) throw new Error(`voorstel opslaan: ${error.message}`)
     if (ins) {
@@ -417,8 +458,8 @@ export async function scanContent() {
   const seasons = seasonDrafts(ctx).filter(d => { const b = blockedBy(d.titleOverride?.[0]?.title || d.subject, ctx.existing as any[]); if (b) nietOpnieuw.push(`${d.subject} (${b.why})`); return !b })
   const kv = questionDrafts(ctx)
   nietOpnieuw.push(...kv.skipped)
-  const extra = [...kv.drafts, ...seasons].filter(d => !known.has(d.fingerprint)).map(d => buildIdea(d, ctx))
-    .filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true })
+  const extra = notMeasured([...kv.drafts, ...seasons].filter(d => !known.has(d.fingerprint)).map(d => buildIdea(d, ctx))
+    .filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true }) as any[])
   if (extra.length) {
     const { error } = await sb.from("content_ideas").upsert(extra, { onConflict: "fingerprint", ignoreDuplicates: true })
     if (error) throw new Error(`voorstellen opslaan: ${error.message}`)
@@ -432,8 +473,8 @@ export async function scanContent() {
     const { data: upd } = await sb.from("content_news").select("url, title, summary, published_at, impact, source_id, publisher, source_kind").eq("relevant", true).gte("published_at", since)
     const news: NewsRef[] = (upd || []).map(n => ({ ...n, reliability: n.source_kind === "web" ? reliabilityOf(n.url) : (SOURCES.find(x => x.id === n.source_id)?.reliability || "nieuws") }))
     const known2 = new Set(ctx.existing.map(e => e.fingerprint))
-    const fresh = freshnessDrafts(facts, news, ctx).filter(d => !known2.has(d.fingerprint)).map(d => buildIdea(d, ctx))
-      .filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true })
+    const fresh = notMeasured(freshnessDrafts(facts, news, ctx).filter(d => !known2.has(d.fingerprint)).map(d => buildIdea(d, ctx))
+      .filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true }) as any[])
     if (fresh.length) {
       const { error } = await sb.from("content_ideas").upsert(fresh, { onConflict: "fingerprint", ignoreDuplicates: true })
       if (error) throw new Error(error.message)
@@ -475,7 +516,9 @@ export async function scanContent() {
   try {
     const month = new Date().toISOString().slice(0, 7)
     const known4 = new Set(ctx.existing.map(e => e.fingerprint))
-    const pub = ctx.existing.filter(e => e.status === "gepubliceerd" && e.published_url && /\/kennis\//.test(e.published_url) && !known4.has(`groei:${e.id}:${month}`))
+    // Artikelen die nog gemeten worden: eerst de meting afmaken, daarna pas vervolgvragen
+    const pub = ctx.existing.filter(e => e.status === "gepubliceerd" && e.published_url && /\/kennis\//.test(e.published_url) && !known4.has(`groei:${e.id}:${month}`)
+      && !measuring.has(normPage(e.published_url.replace(/^https?:\/\/(www\.)?groeninjestraat\.nl/i, ""))))
     const today = new Date(Date.now() - 3 * dayMs)
     const d7 = new Date(today.getTime() - 7 * dayMs).toISOString().slice(0, 10), d14 = new Date(today.getTime() - 14 * dayMs).toISOString().slice(0, 10)
     const articles: GrowingArticle[] = []
@@ -496,7 +539,7 @@ export async function scanContent() {
     }
     const g = growthDrafts(growing, ctx)
     nietOpnieuw.push(...g.skipped)
-    const built = g.drafts.map(d => buildIdea(d, ctx)).filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true })
+    const built = notMeasured(g.drafts.map(d => buildIdea(d, ctx)).filter(b => { if ("issues" in b) { rejectedChecks.push(`${b.title}: ${(b as any).issues.join(" ")}`); return false } return true }) as any[])
     if (built.length) {
       const { error } = await sb.from("content_ideas").upsert(built, { onConflict: "fingerprint", ignoreDuplicates: true })
       if (error) throw new Error(error.message)
@@ -513,7 +556,7 @@ export async function scanContent() {
   const failed = status.filter(s => !s.ok)
   return {
     bronnen: status.length, bronnenMislukt: failed.length, berichten: items.length, recent: recent.length,
-    relevant: classified.filter(c => c.relevant).length, herbeoordeeld: flips.length, gearchiveerd, webVondsten: webChecked, herbouwd: herberekend, herberekendGearchiveerd, scoremodel: SCORE_MODEL,
+    relevant: classified.filter(c => c.relevant).length, herbeoordeeld: flips.length, gearchiveerd, webVondsten: webChecked, herbouwd: herberekend, herberekendGearchiveerd, scoremodel: SCORE_MODEL, wachtOpMeting: wachtOpMeting.slice(0, 30), terugNaMeting,
     klantvragen: kv.drafts.length, nietOpnieuwVoorgesteld: nietOpnieuw.slice(0, 30), groeiendeArtikelen: groei, geblokkeerdDoorControle: rejectedChecks, alOpSite, alOpSiteGearchiveerd: gedekt, nieuweKansen: created + extra.length, samengevoegd: merged, verlopen: old.length,
     ...(failed.length === status.length ? { fout: `Geen enkele bron bereikbaar (${failed[0]?.error})` } : {}),
     bronStatus: status, actualiteitscontrole: actueel, refreshControle: refresh,
