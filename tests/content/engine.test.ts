@@ -311,3 +311,25 @@ test("aangepaste pagina op 1 december: signalering op 8 december met de dagen er
   assert.deepEqual(pointWindow("2026-12-01", 7), { start: "2026-12-02", end: "2026-12-07", days: 6 })
   assert.equal(updateMeasureDate("2026-12-01", 14), "2026-12-18")
 })
+
+// ── Dashboard: pagina's op plek 1 ───────────────────────────────────────────
+
+import { pagesOnTop, top1MinImpressions } from "../../lib/dashboard"
+
+test("pagina's op plek 1: alleen met genoeg vertoningen, geen merknaam, per pagina geteld", () => {
+  assert.equal(top1MinImpressions(28), 20)
+  assert.equal(top1MinImpressions(7), 5)
+  assert.equal(top1MinImpressions(90), 64)
+  const rows = [
+    { keys: ["https://www.groeninjestraat.nl/kennis/a", "vochtige kruipruimte isoleren"], impressions: 40, clicks: 5, position: 1.2 },
+    { keys: ["https://www.groeninjestraat.nl/kennis/a", "kruipruimte vochtig"], impressions: 25, clicks: 2, position: 1.4 },
+    { keys: ["https://www.groeninjestraat.nl/kennis/b", "zeldzaam zoekwoord"], impressions: 2, clicks: 0, position: 1 },      // te weinig vertoningen
+    { keys: ["https://www.groeninjestraat.nl/", "groen in je straat"], impressions: 300, clicks: 80, position: 1 },             // merknaam
+    { keys: ["https://www.groeninjestraat.nl/maatregelen/dakisolatie", "dakisolatie"], impressions: 90, clicks: 1, position: 6.3 }, // pagina 1, niet plek 1
+    { keys: ["https://www.groeninjestraat.nl/kennis/c/", "condens dubbel glas"], impressions: 30, clicks: 3, position: 1.5 },     // afgerond 2
+  ]
+  const r = pagesOnTop(rows, 20, q => /groen in je straat|gijs/.test(q))
+  assert.deepEqual(r.pages.map(p => p.path), ["/kennis/a"])
+  assert.equal(r.queries, 2)
+  assert.equal(r.page1Pages, 3)   // /kennis/a, /maatregelen/dakisolatie, /kennis/c
+})
