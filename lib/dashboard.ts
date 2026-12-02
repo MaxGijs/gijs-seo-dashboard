@@ -112,7 +112,6 @@ export interface DashboardData {
   filters: { regio: string | null; dienst: string | null }
   cards: {
     page1: Metric & { top3: number | null; brandPage1: number | null }
-    top1?: Metric & { queries: number | null; minImpressions: number; page1Pages: number | null }
     bijna: Metric
     clicks: Metric
     impressions: Metric
@@ -125,7 +124,6 @@ export interface DashboardData {
   }
   series: SeriesPoint[]
   keywords: { page1: KeywordItem[]; bijna: KeywordItem[]; newPage1: KeywordItem[]; lostPage1: KeywordItem[]; brand: KeywordItem[] }
-  top1?: Top1Page[]
   ranking?: { best: RankedKeyword[]; worst: RankedKeyword[]; fallers: RankedKeyword[]; minImpressions: number }
   pages: PageItem[]
   channels: { name: string; sessions: number; prevSessions: number | null; requests: number | null }[]
@@ -173,30 +171,4 @@ export function queryString(q: DashboardQuery) {
   if (q.regio) p.set("regio", q.regio)
   if (q.dienst) p.set("dienst", q.dienst)
   return p.toString()
-}
-
-// ── Pagina's op plek 1 ──────────────────────────────────────────────────────
-// Een pagina "staat op 1" als hij voor minstens één relevant zoekwoord gemiddeld op positie 1 staat
-// (afgerond: positie onder 1,5). Relevant = genoeg vertoningen om iets te betekenen (20 per 28 dagen,
-// naar rato van de gekozen periode) en geen merknaam (op "Gijs" sta je vanzelf bovenaan).
-export const TOP1_MIN_PER_28 = 20
-export const top1MinImpressions = (days: number) => Math.max(5, Math.round((TOP1_MIN_PER_28 * days) / 28))
-export interface Top1Page { path: string; impressions: number; clicks: number; queries: { query: string; impressions: number; clicks: number; position: number }[] }
-export function pagesOnTop(rows: { keys: string[]; impressions: number; clicks: number; position: number }[], minImpressions: number, isBrand: (q: string) => boolean) {
-  const toPath = (u: string) => (u.replace(/^https?:\/\/(www\.)?groeninjestraat\.nl/i, "").replace(/[?#].*$/, "").replace(/(.)\/$/, "$1") || "/")
-  const top = new Map<string, Top1Page>(), page1 = new Set<string>()
-  let queries = 0
-  for (const r of rows) {
-    const [page, query] = r.keys
-    if (!page || !query || r.impressions < minImpressions || isBrand(query)) continue
-    const path = toPath(page)
-    if (r.position <= 10) page1.add(path)
-    if (r.position >= 1.5) continue
-    const p = top.get(path) || { path, impressions: 0, clicks: 0, queries: [] }
-    p.queries.push({ query, impressions: r.impressions, clicks: r.clicks, position: Math.round(r.position * 10) / 10 })
-    p.impressions += r.impressions; p.clicks += r.clicks
-    top.set(path, p); queries++
-  }
-  const pages = [...top.values()].map(p => ({ ...p, queries: p.queries.sort((a, b) => b.impressions - a.impressions) })).sort((a, b) => b.impressions - a.impressions)
-  return { pages, queries, page1Pages: page1.size }
 }

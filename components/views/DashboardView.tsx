@@ -1,6 +1,5 @@
 "use client"
 
-import { TOP1_MIN_PER_28 } from "@/lib/dashboard"
 import CruxTrend from "@/components/dashboard/CruxTrend"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -25,7 +24,7 @@ const DEFAULT_Q: DashboardQuery = { period: "28", compare: "prev", regio: null, 
 const GSC_URL = "https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fwww.groeninjestraat.nl%2F"
 const GA4_URL = "https://analytics.google.com/analytics/web/"
 
-type CardId = "top1" | "page1" | "bijna" | "clicks" | "impressions" | "sessions" | "requests"
+type CardId = "page1" | "bijna" | "clicks" | "impressions" | "sessions" | "requests"
 
 function readStored(): DashboardQuery {
   try {
@@ -121,10 +120,6 @@ export default function DashboardView() {
         <div className={`dash${loading && data ? " is-refreshing" : ""}`} aria-busy={loading}>
           {/* 2. Belangrijkste cijfers: zes in één vlak */}
           <section className="card metric-strip" aria-label="Belangrijkste cijfers">
-            <Kpi id="top1" label="Pagina's op plek 1" hint={data?.cards.top1 ? `min. ${data.cards.top1.minImpressions} vertoningen` : undefined} loading={!data} onOpen={setOpen}
-              value={data?.cards.top1?.value != null ? num(data.cards.top1.value) : "—"}
-              delta={data?.cards.top1 && <DeltaLine m={data.cards.top1} compareLabel={compareLabel} kind="small" />}
-              foot={data?.cards.top1?.queries != null ? `op ${data.cards.top1.queries} ${data.cards.top1.queries === 1 ? "zoekwoord" : "zoekwoorden"}; ${data.cards.top1.page1Pages ?? 0} pagina's op pagina 1` : undefined} />
             <Kpi id="page1" label="Zoekwoorden op pagina 1" loading={!data} onOpen={setOpen}
               value={data?.cards.page1.value != null ? num(data.cards.page1.value) : "—"}
               delta={data && <DeltaLine m={data.cards.page1} compareLabel={compareLabel} kind="small" />}
@@ -145,7 +140,7 @@ export default function DashboardView() {
               value={data?.cards.sessions.value != null ? num(data.cards.sessions.value) : "—"}
               delta={data && <DeltaLine m={data.cards.sessions} compareLabel={compareLabel} />}
               foot={data?.errors.ga4 ? "GA4 niet bereikbaar" : data?.cards.users.value != null ? `${num(data.cards.users.value)} bezoekers, ${num(data.cards.pageviews.value)} paginaweergaven` : undefined} />
-            <Kpi id="requests" wide label="Energiescanaanvragen" loading={!data} onOpen={setOpen}
+            <Kpi id="requests" label="Energiescanaanvragen" loading={!data} onOpen={setOpen}
               value={data?.cards.requests.value != null ? num(data.cards.requests.value) : "—"}
               delta={data && (data.cards.requests.value === null ? <span className="dash-delta is-warn"><AlertTriangle aria-hidden />{data.measurement.status === "geen-event" ? "Nog niet gemeten" : "Meting niet beschikbaar"}</span> : <DeltaLine m={data.cards.requests} compareLabel={compareLabel} />)}
               foot={data ? requestFoot(data) : undefined} warn={!!data && data.measurement.status !== "ok"} />
@@ -396,11 +391,11 @@ function FilterBar({ q, onChange, range }: { q: DashboardQuery; onChange: (p: Pa
 
 // ── Kaarten ─────────────────────────────────────────────────────────────────
 
-function Kpi({ id, label, hint, value, delta: d, foot, loading, onOpen, warn, wide }: {
-  id: CardId; label: string; hint?: string; value: string; delta: ReactNode; foot?: ReactNode; loading: boolean; onOpen: (id: CardId) => void; warn?: boolean; wide?: boolean
+function Kpi({ id, label, hint, value, delta: d, foot, loading, onOpen, warn }: {
+  id: CardId; label: string; hint?: string; value: string; delta: ReactNode; foot?: ReactNode; loading: boolean; onOpen: (id: CardId) => void; warn?: boolean
 }) {
   return (
-    <button className={`metric${warn ? " is-warn" : ""}${wide ? " metric-wide" : ""}`} onClick={() => onOpen(id)} disabled={loading} aria-label={`${label}: details bekijken`}>
+    <button className={`metric${warn ? " is-warn" : ""}`} onClick={() => onOpen(id)} disabled={loading} aria-label={`${label}: details bekijken`}>
       <span className="metric-label">{label}{hint && <small> ({hint})</small>}</span>
       <span className="metric-value">{loading ? <Skeleton height={30} width={70} /> : value}</span>
       <span className="metric-delta">{loading ? <Skeleton height={14} width="70%" /> : d}</span>
@@ -753,7 +748,7 @@ function Diff({ v }: { v: number }) {
 // ── Zijpaneel per cijfer ────────────────────────────────────────────────────
 
 const PANEL_TITLE: Record<CardId, string> = {
-  top1: "Pagina's op plek 1", page1: "Zoekwoorden op pagina 1", bijna: "Bijna op pagina 1", clicks: "Google-klikken", impressions: "Google-vertoningen", sessions: "Sessies", requests: "Energiescanaanvragen",
+  page1: "Zoekwoorden op pagina 1", bijna: "Bijna op pagina 1", clicks: "Google-klikken", impressions: "Google-vertoningen", sessions: "Sessies", requests: "Energiescanaanvragen",
 }
 
 function MetricPanel({ id, data, compareLabel, onClose }: { id: CardId; data: DashboardData; compareLabel: string; onClose: () => void }) {
@@ -764,7 +759,7 @@ function MetricPanel({ id, data, compareLabel, onClose }: { id: CardId; data: Da
     return () => window.removeEventListener("keydown", onKey)
   }, [onClose])
   const source = id === "sessions" || id === "requests" ? "GA4" : "Search Console"
-  const card = id === "page1" ? data.cards.page1 : id === "top1" ? (data.cards.top1 || { value: null, prev: null }) : data.cards[id]
+  const card = id === "page1" ? data.cards.page1 : data.cards[id]
   const kwRow = (k: KeywordItem) => (
     <tr key={k.query} className="is-clickable" onClick={() => { onClose(); openSubject({ query: k.query }) }}>
       <td className="truncate" style={{ maxWidth: 240 }}><b>{k.query}</b></td>
@@ -798,18 +793,6 @@ function MetricPanel({ id, data, compareLabel, onClose }: { id: CardId; data: Da
           </p>
         </header>
         <div className="panel-body">
-          {id === "top1" && (
-            <>
-              <section className="psec"><p className="lead">Pagina&apos;s die voor minstens één zoekwoord gemiddeld op positie 1 staan (afgerond), met minstens {data.cards.top1?.minImpressions ?? 20} vertoningen in deze periode ({TOP1_MIN_PER_28} per 28 dagen, naar rato van de periode). Zoekwoorden met maar een paar vertoningen tellen niet mee, merkzoekwoorden (Gijs, Groen in je straat) ook niet. {data.cards.top1?.page1Pages ?? 0} pagina&apos;s staan met zo&apos;n zoekwoord op pagina 1 (positie 1–10).</p></section>
-              <section className="psec">
-                {(data.top1 || []).length === 0 ? <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Geen pagina&apos;s op plek 1 met genoeg vertoningen in deze periode.</p> : (
-                  <div className="table-wrap"><table className="table"><thead><tr><th>Pagina</th><th>Op plek 1 voor</th><th className="num">Vert.</th><th className="num">Klikken</th></tr></thead><tbody>
-                    {(data.top1 || []).map(p => <tr key={p.path} className="is-clickable" onClick={() => { onClose(); openSubject({ page: p.path }) }}><td className="truncate" style={{ maxWidth: 240 }}><b>{p.path}</b></td><td className="small">{p.queries.slice(0, 3).map(q => `${q.query} (${pos(q.position)})`).join(", ")}{p.queries.length > 3 ? ` en ${p.queries.length - 3} meer` : ""}</td><td className="num">{num(p.impressions)}</td><td className="num">{num(p.clicks)}</td></tr>)}
-                  </tbody></table></div>
-                )}
-              </section>
-            </>
-          )}
           {id === "page1" && (
             <>
               <section className="psec"><p className="lead">Zoekwoorden met een gemiddelde positie van 1 tot en met 10 in deze periode. Merkzoekwoorden (Gijs, Groen in je straat) tellen niet mee: {data.cards.page1.brandPage1 ?? 0} daarvan staan ook op pagina 1. {data.cards.page1.top3 ?? 0} zoekwoorden staan in de top 3.</p></section>

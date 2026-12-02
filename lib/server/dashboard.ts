@@ -15,7 +15,7 @@ import { SERVICE_TERMS } from "@/lib/content/model"
 import {
   type Compare, type Conclusion, type DashboardData, type DashboardQuery, type DataNote, type Driver, type KeywordItem,
   type LeadEvent, type Measurement, type Metric, type PageItem, type Range, type SeriesPoint, type TrendItem, type TrendSet,
-  type RankedKeyword, type Warning, deltaPct, FORM_EVENT_RE, LEAD_EVENTS, TREND_MIN_IMPRESSIONS, pagesOnTop, top1MinImpressions,
+  type RankedKeyword, type Warning, deltaPct, FORM_EVENT_RE, LEAD_EVENTS, TREND_MIN_IMPRESSIONS,
 } from "@/lib/dashboard"
 
 const DAY = 86400000
@@ -347,9 +347,6 @@ export async function readDashboard(q: DashboardQuery, fresh = false): Promise<D
     cmp ? gq(cmp, ["page"], 5000) : Promise.resolve(null),
   ]).catch(e => { errors.gsc = /permission|403/i.test(e?.message || "") ? "Het service-account heeft geen toegang tot Search Console." : e?.message || "Search Console niet bereikbaar"; return null })
 
-  // Pagina × zoekwoord (voor "pagina's op plek 1"); los opgehaald zodat een fout de rest niet raakt
-  const topP = Promise.all([gq(cur, ["page", "query"], 25000), cmp ? gq(cmp, ["page", "query"], 25000) : Promise.resolve(null)]).catch(() => null)
-
   // GA4
   let ga4: Ga4 | null = null
   try { ga4 = ga4Client() } catch (e: any) { errors.ga4 = e?.message || "GA4 niet ingesteld" }
@@ -423,7 +420,7 @@ export async function readDashboard(q: DashboardQuery, fresh = false): Promise<D
     }
   })().catch(() => null)
   const stalledP: Promise<Stalled[]> = supabaseConfigured() ? readStalled().catch(() => []) : Promise.resolve([])
-  const [gsc, g, trends, measurement, store, stalled, competitors, topRows] = await Promise.all([gscP, ga4P, trendsP, measurementP, storeP, stalledP, competitorsP, topP])
+  const [gsc, g, trends, measurement, store, stalled, competitors] = await Promise.all([gscP, ga4P, trendsP, measurementP, storeP, stalledP, competitorsP])
 
   // ── Kaarten ──
   const [ovCur, kwCur, pgCur, ovPrev, kwPrev, pgPrev] = gsc || [[], [], [], null, null, null]
@@ -442,14 +439,9 @@ export async function readDashboard(q: DashboardQuery, fresh = false): Promise<D
   const reqPrev = g?.hasLead && cmp ? (g.reqPrev?.[0]?.mets[0] ?? 0) : null
 
   const metric = (v: number | null, p: number | null | undefined): Metric => ({ value: v, prev: cmp && p !== undefined ? p : null })
-  const daysOf = (r: Range) => Math.round((new Date(r.end).getTime() - new Date(r.start).getTime()) / 864e5) + 1
-  const top1Min = top1MinImpressions(daysOf(cur))
-  const top1 = topRows ? pagesOnTop(topRows[0], top1Min, isBrandQuery) : null
-  const top1Prev = topRows?.[1] && cmp ? pagesOnTop(topRows[1], top1MinImpressions(daysOf(cmp)), isBrandQuery) : null
   const cards: DashboardData["cards"] = {
     page1: { ...metric(gscOk ? page1.length : null, nonBrandPrev ? nonBrandPrev.filter(isP1).length : null), top3: gscOk ? nonBrand.filter(r => r.position <= 3).length : null, brandPage1: gscOk ? kwCur.filter(r => isBrandQuery(r.keys[0]) && isP1(r)).length : null },
     bijna: metric(gscOk ? bijna.length : null, nonBrandPrev ? nonBrandPrev.filter(isBijna).length : null),
-    top1: { ...metric(top1 ? top1.pages.length : null, top1Prev ? top1Prev.pages.length : null), queries: top1 ? top1.queries : null, minImpressions: top1Min, page1Pages: top1 ? top1.page1Pages : null },
     clicks: metric(gscOk ? tCur.clicks : null, tPrev ? tPrev.clicks : null),
     impressions: metric(gscOk ? tCur.impressions : null, tPrev ? tPrev.impressions : null),
     position: metric(gscOk && tCur.position !== null ? round1(tCur.position) : null, tPrev?.position != null ? round1(tPrev.position) : null),
@@ -583,7 +575,7 @@ export async function readDashboard(q: DashboardQuery, fresh = false): Promise<D
   const partial = { cards, warnings, drivers, measurement, compareRange: cmp }
   const value: DashboardData = {
     range: cur, compareRange: cmp, dataUntil, filters: { regio, dienst },
-    cards, series, keywords, top1: top1 ? top1.pages.slice(0, 100) : [], pages: pages.slice(0, 200), channels, local, drivers, trends, warnings, notes, measurement,
+    cards, series, keywords, pages: pages.slice(0, 200), channels, local, drivers, trends, warnings, notes, measurement,
     conclusion: buildConclusion(partial), errors, stalled, competitors, campaigns, ranking,
   }
   if (!errors.gsc && !errors.ga4) cache.set(cacheKey, { at: Date.now(), value })
