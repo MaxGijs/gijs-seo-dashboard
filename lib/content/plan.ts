@@ -79,8 +79,14 @@ export const CELL_TEXT: Record<Exclude<CellState, "ok" | "nul">, string> = {
 }
 
 const DAYS: Record<ArticleKey, number> = { d7: 7, d14: 14, d28: 28, d56: 56 }
+// Search Console loopt ongeveer 3 dagen achter met definitieve cijfers
+export const GSC_LAG = 3
+// Meetdatum. Dag 7 (signalering, geen oordeel): precies 7 dagen na publicatie, met de voorlopige cijfers van
+// Search Console (publicatiedag t/m de dag ervoor). Dag 14, 28 en 56 (oordeel): met definitieve cijfers, dus
+// zodra de periode compleet binnen is (laatste dag + 3 dagen).
 export function dueDate(publishedAt: string, key: ArticleKey) {
-  const d = new Date(`${publishedAt.slice(0, 10)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + DAYS[key] - 1 + 3)   // + 3 dagen vertraging van Search Console
+  const d = new Date(`${publishedAt.slice(0, 10)}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + (key === "d7" ? 7 : DAYS[key] - 1 + GSC_LAG))
   return d.toISOString().slice(0, 10)
 }
 

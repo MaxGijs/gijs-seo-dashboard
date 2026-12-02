@@ -294,3 +294,20 @@ test("soort content: vastgelegd, anders afgeleid uit het advies; overig met omsc
   assert.deepEqual(typesForMeasure(true), ["pagina", "overig"])
   assert.deepEqual(typesForMeasure(false), ["artikel", "overig"])
 })
+
+// ── Meetdata na publicatie ──────────────────────────────────────────────────
+
+import { dueDate } from "../../lib/content/plan"
+import { pointWindow, updateMeasureDate } from "../../lib/content/update"
+
+test("artikel op 1 december: eerste meting op 8 december (7 dagen), daarna zodra de cijfers compleet zijn", () => {
+  assert.equal(dueDate("2026-12-01", "d7"), "2026-12-08")
+  assert.equal(dueDate("2026-12-01", "d14"), "2026-12-17")   // 1 t/m 14 dec compleet + 3 dagen Search Console
+  assert.equal(dueDate("2026-12-01", "d28"), "2026-12-31")
+})
+
+test("aangepaste pagina op 1 december: signalering op 8 december met de dagen erna", () => {
+  assert.equal(updateMeasureDate("2026-12-01", 7), "2026-12-08")
+  assert.deepEqual(pointWindow("2026-12-01", 7), { start: "2026-12-02", end: "2026-12-07", days: 6 })
+  assert.equal(updateMeasureDate("2026-12-01", 14), "2026-12-18")
+})

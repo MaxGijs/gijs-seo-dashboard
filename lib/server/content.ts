@@ -524,6 +524,7 @@ export async function evaluatePublished() {
   const { data } = await sb.from("content_ideas").select("id, published_url, published_at, evals, advice, keywords, target_page, origin, success_plan").eq("status", "gepubliceerd").not("published_at", "is", null)
   const sc = serviceSearchConsole()
   const lastComplete = new Date(Date.now() - 3 * dayMs)
+  const yesterday = new Date(Date.now() - dayMs)   // dag 7: voorlopige cijfers t/m gisteren
   let measured = 0, updates = 0
   let campaigns: Campaign[] | null = null
   for (const idea of data || []) {
@@ -531,7 +532,7 @@ export async function evaluatePublished() {
     if (isPageUpdate(idea)) {
       if (!idea.published_url && !idea.target_page) continue
       if (campaigns === null) { const { data: c } = await sb.from("seo_campaigns").select("*"); campaigns = (c || []) as Campaign[] }
-      const next = await measureUpdate(sc, idea, lastComplete.toISOString().slice(0, 10), campaigns)
+      const next = await measureUpdate(sc, idea, lastComplete.toISOString().slice(0, 10), campaigns, yesterday.toISOString().slice(0, 10))
       if (next) { await sb.from("content_ideas").update({ evals: { ...(idea.evals || {}), update: next } }).eq("id", idea.id); updates++ }
       continue
     }
@@ -543,11 +544,13 @@ export async function evaluatePublished() {
       // 56 dagen alleen bij een SEO-doel of te weinig data na 28 dagen
       if (key === "d56" && !needs56({ origin: idea.origin, published_at: idea.published_at, evals, success_plan: idea.success_plan })) continue
       const end = new Date(start.getTime() + (days - 1) * dayMs)
-      if (end > lastComplete) continue
+      const fresh = key === "d7"
+      if (end > (fresh ? yesterday : lastComplete)) continue
       const path = toPath(idea.published_url)
       const s0 = start.toISOString().slice(0, 10), e0 = end.toISOString().slice(0, 10)
       // GA4 (bekeken, tijd op de pagina, aanvragen); ook achteraf aanvullen voor oudere metingen
-      if (evals[key] && evals[key].ga4 === undefined) {
+      // (ook opnieuw als de knopmeting nog op de oude manier is bepaald: toen was 0 niet te onderscheiden van "niet gemeten")
+      if (evals[key] && (evals[key].ga4 === undefined || (evals[key].ga4 && evals[key].ga4.ctaChecked === undefined))) {
         try {
           evals[key] = { ...evals[key], ga4: await articleGa4(path, s0, e0), ...(key === "d28" ? { ga4Before: await articleGa4(path, addDaysIso(s0, -days), addDaysIso(s0, -1)) } : {}) }
         } catch (e: any) { evals[key] = { ...evals[key], ga4: null, ga4Error: String(e?.message || e).slice(0, 200) } }
@@ -555,7 +558,7 @@ export async function evaluatePublished() {
       }
       if (evals[key]) continue
       const rows = await gscQuery(sc, {
-        startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10),
+        startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10), ...(fresh ? { dataState: "all" } : {}),
         dimensions: ["page"], dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "contains", expression: path }] }], rowLimit: 50,
       })
       const own = rows.filter(r => toPath(r.keys[0]).replace(/\/$/, "") === path.replace(/\/$/, ""))
@@ -566,7 +569,7 @@ export async function evaluatePublished() {
         ga4 = await articleGa4(path, s0, e0)
         if (key === "d28") ga4Before = await articleGa4(path, addDaysIso(s0, -days), addDaysIso(s0, -1))
       } catch (e: any) { ga4Error = String(e?.message || e).slice(0, 200) }
-      evals[key] = { impressions: imp, clicks, ctr: imp ? clicks / imp : 0, position: pos !== null ? Math.round(pos * 10) / 10 : null, measured_at: new Date().toISOString(), window: `${s0} – ${e0}`, ga4, ...(ga4Before !== undefined ? { ga4Before } : {}), ...(ga4Error ? { ga4Error } : {}) }
+      evals[key] = { impressions: imp, clicks, ctr: imp ? clicks / imp : 0, position: pos !== null ? Math.round(pos * 10) / 10 : null, measured_at: new Date().toISOString(), window: `${s0} – ${e0}`, ...(fresh ? { provisional: true } : {}), ga4, ...(ga4Before !== undefined ? { ga4Before } : {}), ...(ga4Error ? { ga4Error } : {}) }
       changed = true; measured++
     }
     if (changed) await sb.from("content_ideas").update({ evals }).eq("id", idea.id)
@@ -578,10 +581,10 @@ export async function evaluatePublished() {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-async function searchSnapshot(sc: ReturnType<typeof serviceSearchConsole>, path: string, queries: string[], w: { start: string; end: string; days: number }): Promise<Omit<UpdateSnapshot, "ga4" | "ga4Error">> {
+async function searchSnapshot(sc: ReturnType<typeof serviceSearchConsole>, path: string, queries: string[], w: { start: string; end: string; days: number }, fresh = false): Promise<Omit<UpdateSnapshot, "ga4" | "ga4Error">> {
   // Met en zonder slash aan het eind; nooit andere pagina's die met hetzelfde pad beginnen
   const pageF = { dimension: "page", operator: "includingRegex", expression: `^${escapeRe(SITE_ORIGIN + (path.replace(/\/$/, "") || ""))}/?$` }
-  const range = { startDate: w.start, endDate: w.end }
+  const range = { startDate: w.start, endDate: w.end, ...(fresh ? { dataState: "all" } : {}) }
   const [pageRows, qRows, siteRows] = await Promise.all([
     gscQuery(sc, { ...range, dimensions: ["page"], dimensionFilterGroups: [{ filters: [pageF] }], rowLimit: 10 }),
     queries.length ? gscQuery(sc, { ...range, dimensions: ["query"], dimensionFilterGroups: [{ filters: [pageF] }], rowLimit: 5000 }) : Promise.resolve([]),
@@ -607,7 +610,7 @@ async function withGa4<T extends object>(path: string, w: { start: string; end: 
 }
 
 // Meet wat er nog te meten valt; geeft de bijgewerkte meting terug (of null als er niets veranderde)
-export async function measureUpdate(sc: ReturnType<typeof serviceSearchConsole>, idea: any, lastComplete: string, campaigns: Campaign[]): Promise<UpdateMeasure | null> {
+export async function measureUpdate(sc: ReturnType<typeof serviceSearchConsole>, idea: any, lastComplete: string, campaigns: Campaign[], yesterday = lastComplete): Promise<UpdateMeasure | null> {
   const changedAt = String(idea.published_at).slice(0, 10)
   const path = toPath(idea.published_url || idea.target_page)
   const prev: UpdateMeasure | undefined = idea.evals?.update || undefined
@@ -628,8 +631,8 @@ export async function measureUpdate(sc: ReturnType<typeof serviceSearchConsole>,
     // 56 dagen alleen als er na 28 dagen te weinig data was
     if (days === 56 && !updateNeeds56(m)) break
     const w = pointWindow(changedAt, days)
-    if (w.end > lastComplete) break
-    const snap = await withGa4(path, w, await searchSnapshot(sc, path, m.queries, w))
+    if (w.end > (days === 7 ? yesterday : lastComplete)) break
+    const snap = await withGa4(path, w, await searchSnapshot(sc, path, m.queries, w, days === 7))
     const b = m.baseline!.siteImpressionsPerDay
     const growth = b && snap.siteImpressionsPerDay ? Math.round((snap.siteImpressionsPerDay / b) * 100) / 100 : null
     const confounders: string[] = []

@@ -50,7 +50,8 @@ export interface ArticleGa4 {
   views: number; users: number; engagementSec: number | null
   landingSessions: number; requests: number | null; contacts: number | null; measurement: Measurement["status"]
   scrolled: number | null     // keer tot onderaan gelezen (GA4-event "scroll", 90%)
-  ctaClicks: number | null    // klikken op de knop naar de energiescan (event "cta_click", via GTM)
+  ctaClicks: number | null    // klikken op de knop naar de energiescan (event "cta_click", via GTM); null = niet gemeten
+  ctaChecked?: boolean        // bepaald met de controle of de knopmeting op dit soort pagina's werkt
 }
 
 // Event dat GTM stuurt bij een klik op een knop of link naar de energiescan
@@ -69,14 +70,20 @@ export async function articleGa4(path: string, start: string, end: string): Prom
   // Contactformulier: events met "contact" in de naam (geen energiescanaanvraag)
   const contactEvents = measurement.events.filter(e => /contact/i.test(e.name) && !measurement.used.includes(e.name) && e.count > 0).map(e => e.name)
   const contact = contactEvents.length ? { filter: { fieldName: "eventName", inListFilter: { values: contactEvents } } } : null
-  const [[a], [b], c, d, [ev]] = await Promise.all([
+  // Werkt de meting op dit soort pagina's (zelfde eerste deel van het pad, bijv. /kennis/)? Dan is "geen event" echt 0.
+  const section = p.split("/").filter(Boolean)[0]
+  const sectionF = section ? { filter: { fieldName: "pagePath", stringFilter: { matchType: "BEGINS_WITH", value: `/${section}/` } } } : pageF
+  const [[a], [b], c, d, [ev], [sec]] = await Promise.all([
     g.client.runReport({ property: g.property, dateRanges: range, metrics: [{ name: "screenPageViews" }, { name: "activeUsers" }, { name: "userEngagementDuration" }], dimensionFilter: pageF } as any),
     g.client.runReport({ property: g.property, dateRanges: range, metrics: [{ name: "sessions" }], dimensionFilter: landF } as any),
     lead ? g.client.runReport({ property: g.property, dateRanges: range, metrics: [{ name: "sessions" }], dimensionFilter: { andGroup: { expressions: [landF, lead] } } } as any) : Promise.resolve([null]),
     contact ? g.client.runReport({ property: g.property, dateRanges: range, metrics: [{ name: "sessions" }], dimensionFilter: { andGroup: { expressions: [landF, contact] } } } as any) : Promise.resolve([null]),
     // Gedrag op de pagina zelf: tot onderaan gelezen en klikken op de energiescanknop
     g.client.runReport({ property: g.property, dateRanges: range, dimensions: [{ name: "eventName" }], metrics: [{ name: "eventCount" }], dimensionFilter: { andGroup: { expressions: [pageF, { filter: { fieldName: "eventName", inListFilter: { values: ["scroll", "scroll_90", ...CTA_EVENTS] } } }] } } } as any),
+    g.client.runReport({ property: g.property, dateRanges: [{ startDate: "90daysAgo", endDate: "yesterday" }], dimensions: [{ name: "eventName" }], metrics: [{ name: "eventCount" }], dimensionFilter: { andGroup: { expressions: [sectionF, { filter: { fieldName: "eventName", inListFilter: { values: ["scroll", "scroll_90", ...CTA_EVENTS] } } }] } } } as any),
   ])
+  const secCount = (names: string[]) => names.reduce((s, n) => s + Number((sec as any)?.rows?.find((x: any) => x.dimensionValues?.[0]?.value === n)?.metricValues?.[0]?.value || 0), 0)
+  const ctaWorks = secCount(CTA_EVENTS) > 0, scrollWorks = secCount(["scroll", "scroll_90"]) > 0
   const evCount = (name: string) => { const r = (ev as any)?.rows?.find((x: any) => x.dimensionValues?.[0]?.value === name); return r ? Number(r.metricValues[0].value) : null }
   const m = (r: any, i: number) => Number(r?.rows?.[0]?.metricValues?.[i]?.value || 0)
   const users = m(a, 1)
@@ -87,8 +94,11 @@ export async function articleGa4(path: string, start: string, end: string): Prom
     requests: lead ? m((c as any)[0], 0) : null,
     contacts: contact ? m((d as any)[0], 0) : null,
     // GTM stuurt scroll_90; anders het standaard-scrollevent van GA4 (uitgebreide metingen)
-    scrolled: evCount("scroll_90") ?? evCount("scroll"),
-    ctaClicks: CTA_EVENTS.map(evCount).every(v => v === null) ? null : CTA_EVENTS.reduce((a, e) => a + (evCount(e) || 0), 0),
+    scrolled: evCount("scroll_90") ?? evCount("scroll") ?? (scrollWorks ? 0 : null),
+    // Geen klik-event op deze pagina: 0 als de knopmeting op dit soort pagina's de afgelopen 90 dagen wél events stuurde,
+    // anders "niet gemeten" (dan stuurt Google Tag Manager hier waarschijnlijk niets)
+    ctaClicks: CTA_EVENTS.map(evCount).every(v => v === null) ? (ctaWorks ? 0 : null) : CTA_EVENTS.reduce((a, e) => a + (evCount(e) || 0), 0),
+    ctaChecked: true,
     measurement: measurement.status,
   }
 }

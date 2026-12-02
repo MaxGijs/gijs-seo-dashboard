@@ -48,7 +48,9 @@ export function baselineWindow(changedAt: string) {
   return { start: addDays(changedAt, -BASELINE_DAYS), end: addDays(changedAt, -1), days: BASELINE_DAYS }
 }
 // Meting na N dagen: de laatste (hooguit) 28 dagen tot en met dag N na de aanpassing
+// Dag 7 is de signalering: gemeten op dag 7 zelf, dus met de dagen 1 t/m 6 na de aanpassing (voorlopige cijfers).
 export function pointWindow(changedAt: string, days: UpdateMilestone) {
+  if (days === 7) return { start: addDays(changedAt, 1), end: addDays(changedAt, 6), days: 6 }
   const len = Math.min(days, BASELINE_DAYS)
   return { start: addDays(changedAt, days - len + 1), end: addDays(changedAt, days), days: len }
 }
@@ -134,8 +136,10 @@ export function nextMilestone(m: Pick<UpdateMeasure, "points"> & { baseline?: Up
   // Eerstvolgende meetpunt ná de laatste meting (een gemist tussenpunt wordt niet alsnog verwacht)
   const last = Math.max(0, ...UPDATE_MILESTONES.filter(x => m.points[`d${x}`]))
   const d = UPDATE_MILESTONES.find(x => x > last && !m.points[`d${x}`])
-  return d ? { days: d, date: addDays(changedAt, d) } : null
+  return d ? { days: d, date: updateMeasureDate(changedAt, d) } : null
 }
+// Wanneer de meting echt gebeurt: dag 7 op dag 7 (voorlopige cijfers), daarna zodra de definitieve cijfers binnen zijn
+export const updateMeasureDate = (changedAt: string, days: number) => addDays(changedAt, days === 7 ? 7 : days + 3)
 
 export const isPageUpdate = (i: { advice?: string | null }) => i.advice === "bijwerken"
 
