@@ -1835,6 +1835,7 @@ tr.is-picked td { background: var(--accent-050); }
 /* Label: er loopt al een meting op deze pagina / in deze plaats */
 .tcard-running { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; max-width: 100%; margin-top: 2px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.4; color: var(--warning); background: var(--warning-bg); }
 .tcard-running svg { width: 12px; height: 12px; flex: none; }
+.seo-waiting-list { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--fs-sm); }
 .tcard-running.level-plaats { color: var(--grey-600); background: var(--grey-100, #eef0ee); font-weight: 500; }
 .tcard-running.is-compact { margin-top: 4px; }
 

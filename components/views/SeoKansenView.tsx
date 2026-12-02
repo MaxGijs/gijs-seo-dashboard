@@ -12,7 +12,7 @@ import { lostPage1 } from "@/lib/signals"
 import NearPage1 from "./NearPage1"
 import RunningLabel from "./RunningLabel"
 import { columnOf, KIND_META } from "@/lib/workflow"
-import { gainShort, num, pos } from "@/lib/format"
+import { dateShort, gainShort, num, pos } from "@/lib/format"
 import { Badge, EmptyState, PageHeader, PriorityMeter, SectionTabs, Skeleton, StatusBadge, type StatusTone } from "@/components/ui"
 
 type Tab = "beoordelen" | "lopend" | "meting" | "afgerond"
@@ -32,7 +32,8 @@ const fits = (ty: (typeof TYPES)[number], t: Task) => ty.kinds.includes(t.signal
 type Sort = "prioriteit" | "winst" | "vertoningen"
 
 export default function SeoKansenView() {
-  const { loading, visibleTasks, openTask } = useWorkspace()
+  const { loading, visibleTasks, waitingTasks, openTask } = useWorkspace()
+  const [showWaiting, setShowWaiting] = useState(false)
   const [tab, setTab] = useState<Tab>("beoordelen")
   const [type, setType] = useState("alle")
   const [sort, setSort] = useState<Sort>("prioriteit")
@@ -105,6 +106,26 @@ export default function SeoKansenView() {
             {pages.length ? <div className="idea-list">{pages.map(t => <SeoCard key={t.key} t={t} onOpen={() => openTask(t.key)} />)}</div> : <p className="muted small">Geen pagina&apos;s of techniek in deze lijst.</p>}
           </section>
         </div>
+      )}
+
+      {tab === "beoordelen" && waitingTasks.length > 0 && (
+        <section className="card card-pad seo-waiting" aria-labelledby="seo-wait" style={{ marginBottom: 20 }}>
+          <div className="meta-line" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <h2 className="content-row-title" id="seo-wait" style={{ margin: 0 }}>Wachten op een lopende meting<span className="chip-count">{waitingTasks.length}</span></h2>
+            <button type="button" className="btn btn-ghost btn-sm" aria-expanded={showWaiting} onClick={() => setShowWaiting(v => !v)}>{showWaiting ? "Verbergen" : "Toon ze"}</button>
+          </div>
+          <p className="muted small" style={{ margin: "6px 0 0" }}>Deze adviezen raken een pagina of zoekwoord waarop nu een meting loopt. Ze tellen nog niet als kans: een nieuwe aanpassing tijdens de meting maakt die meting onbetrouwbaar. Na de eindmeting komen ze vanzelf terug bij Te beoordelen, als ze dan nog spelen.</p>
+          {showWaiting && (
+            <ul className="seo-waiting-list">
+              {[...waitingTasks].sort((a, b) => a.until.localeCompare(b.until)).map(w => (
+                <li key={w.task.key}>
+                  <button type="button" className="link-btn" onClick={() => openTask(w.task.key)}>{w.task.signal.query ? `"${w.task.signal.query}"` : w.task.signal.headline}</button>
+                  <span className="subtle small"> · {w.hits[0].on.slice(0, 2).join(", ")} wordt gemeten tot {dateShort(w.until)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <NearPage1 />

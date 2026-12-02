@@ -8,6 +8,7 @@ import { buildCtrModel, type CtrModel } from "./ctr"
 import { buildAdhocSignal, kansSignal, signalKey, toPath } from "./signals"
 import { columnOf, isVisible, mergeTasks } from "./workflow"
 import { runningMeasurements, type RunningHit } from "./running"
+export interface WaitingTask { task: Task; hits: RunningHit[]; until: string }
 import { today } from "./format"
 import type { PageRow } from "./pages"
 import type { Lesson } from "./learning"
@@ -118,6 +119,7 @@ interface WorkspaceValue {
   signals: Signal[]
   tasks: Task[]
   visibleTasks: Task[]
+  waitingTasks: WaitingTask[]   // kansen die wachten tot een lopende meting op dezelfde pagina klaar is
   experiments: Experiment[]
   contentTries: RouteTry[]          // bijgewerkte pagina's uit Content, voor "Eerder geprobeerd"
   newSinceLastVisit: Set<string>
@@ -316,7 +318,20 @@ export function WorkspaceProvider({ children, user }: { children: ReactNode; use
     for (const r of records) if (r.advice_key.startsWith("site:")) m.set(r.advice_key.slice(5), r)
     return m
   }, [records])
-  const visibleTasks = useMemo(() => tasks.filter(isVisible), [tasks])
+  // Kansen in "Te beoordelen" die een pagina (of zoekwoord) raken waarop nog een meting loopt: nog geen kans.
+  // Een nieuwe aanpassing tijdens de meting maakt die meting onbetrouwbaar. Na de eindmeting komen ze vanzelf terug.
+  // Een andere pagina in dezelfde plaats (grijs label) houdt een kans niet tegen.
+  const waitingTasks = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10)
+    const out: WaitingTask[] = []
+    for (const t of tasks) {
+      if (!isVisible(t) || columnOf(t.status) !== "beoordelen" || t.signal.reminder) continue
+      const hits = runningMeasurements(t, experiments, today, contentTries).filter(h => !h.sameCard && h.level !== "plaats")
+      if (hits.length) out.push({ task: t, hits, until: hits.reduce((m, h) => (h.end > m ? h.end : m), "") })
+    }
+    return out
+  }, [tasks, experiments, contentTries])
+  const visibleTasks = useMemo(() => { const wait = new Set(waitingTasks.map(w => w.task.key)); return tasks.filter(t => isVisible(t) && !wait.has(t.key)) }, [tasks, waitingTasks])
 
   // "Sinds je vorige bezoek": welke signalen zijn nieuw t.o.v. de vorige keer dat je keek
   useEffect(() => {
@@ -769,7 +784,7 @@ export function WorkspaceProvider({ children, user }: { children: ReactNode; use
     user,
     loading, error, authError, storageError,
     keywords, prevKeywords, longKeywords, longPrevKeywords, pages, overview, prevOverview, dataUntil, listWindow, inventory, ga4Pages,
-    ctrModel, signals, tasks, visibleTasks, experiments, contentTries,
+    ctrModel, signals, tasks, visibleTasks, waitingTasks, experiments, contentTries,
     newSinceLastVisit, lastVisit,
     setStatus, setOwner, setGoal, removeTask, undoExecution, addTask, mergeTasks: mergeTasksInto, splitTask, pinKeywords, taskForQuery, correctExperiment, setGroupTitle, runningWarning, answerRunningWarning, addReminder, snoozeReminder, openTask,
     siteAdvice, siteDecisions, decideSiteAdvice, openSubject, closePanel, panelTask, panelIntent,
