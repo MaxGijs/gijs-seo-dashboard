@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui"
 import { dateShort, num, pct, pos } from "@/lib/format"
 import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, summarizeSignals, type Report, type Row } from "@/lib/measureLogic"
 import { CHANGE_TYPES, changeTypesOf } from "@/lib/experiment"
+import { trend } from "@/lib/trend"
+import { TrendValue } from "./TrendValue"
 import type { Experiment } from "@/lib/types"
 
 const LEVEL: Record<string, "success" | "warning" | "neutral"> = { hoog: "success", redelijk: "neutral", laag: "warning" }
@@ -104,7 +106,7 @@ export function MeasurementReport({ e, compact = false }: { e: Experiment; compa
           <table className="mini-table mr-table">
             <thead><tr><th>Meetwaarde</th><th className="num">Nulmeting ({r.day} d vóór)</th><th className="num">Nu ({r.day} d na)</th><th className="num">Verschil</th><th className="num">%</th></tr></thead>
             <tbody>{r.rows.map(row => (
-              <tr key={row.key}><td>{row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num">{fmt(row, row.after)}</td><td className="num"><Diff r={row} /></td><td className="num">{row.pct === null ? "—" : `${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</td></tr>
+              <tr key={row.key}><td>{row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num"><TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{fmt(row, row.after)}</TrendValue></td><td className="num"><Diff r={row} /></td><td className="num">{row.pct === null ? "—" : <TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{`${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</TrendValue>}</td></tr>
             ))}</tbody>
           </table>
         </div>
@@ -137,7 +139,7 @@ export function MeasurementReport({ e, compact = false }: { e: Experiment; compa
             <div className="table-wrap"><table className="mini-table">
               <thead><tr><th>Pagina</th><th className="num">Vertoningen</th><th className="num">Klikken</th><th className="num">Positie</th><th>Signaal</th></tr></thead>
               <tbody>{r.points.map(p => { const g = (k: string) => p.rows.find(x => x.key === k)!; return (
-                <tr key={p.page}><td>{p.page}</td><td className="num">{num(g("impressions").before)} → {num(g("impressions").after)}</td><td className="num">{num(g("clicks").before)} → {num(g("clicks").after)}</td><td className="num">{pos(g("position").before)} → {pos(g("position").after)}</td><td><Badge tone={SIGNAL[p.signal].tone}>{SIGNAL[p.signal].label}</Badge></td></tr>
+                <tr key={p.page}><td>{p.page}</td><td className="num">{num(g("impressions").before)} → <TrendValue t={trend(g("impressions").before, g("impressions").after)}>{num(g("impressions").after)}</TrendValue></td><td className="num">{num(g("clicks").before)} → <TrendValue t={trend(g("clicks").before, g("clicks").after)}>{num(g("clicks").after)}</TrendValue></td><td className="num">{pos(g("position").before)} → <TrendValue t={trend(g("position").before, g("position").after, "positie")}>{pos(g("position").after)}</TrendValue></td><td><Badge tone={SIGNAL[p.signal].tone}>{SIGNAL[p.signal].label}</Badge></td></tr>
               ) })}</tbody>
             </table></div>
           </>
@@ -147,7 +149,7 @@ export function MeasurementReport({ e, compact = false }: { e: Experiment; compa
             <p className="mr-sub">Relevante zoekopdrachten</p>
             <div className="table-wrap"><table className="mini-table">
               <thead><tr><th>Zoekopdracht</th><th className="num">Vertoningen</th><th className="num">Klikken</th><th className="num">Positie</th></tr></thead>
-              <tbody>{q.map(x => <tr key={x.query}><td>{x.tracked ? <b>&ldquo;{x.query}&rdquo;</b> : <>&ldquo;{x.query}&rdquo;</>}</td><td className="num">{num(x.before.impressions)} → {num(x.after.impressions)}</td><td className="num">{num(x.before.clicks)} → {num(x.after.clicks)}</td><td className="num">{pos(x.before.position)} → {pos(x.after.position)}</td></tr>)}</tbody>
+              <tbody>{q.map(x => <tr key={x.query}><td>{x.tracked ? <b>&ldquo;{x.query}&rdquo;</b> : <>&ldquo;{x.query}&rdquo;</>}</td><td className="num">{num(x.before.impressions)} → <TrendValue t={trend(x.before.impressions, x.after.impressions)}>{num(x.after.impressions)}</TrendValue></td><td className="num">{num(x.before.clicks)} → <TrendValue t={trend(x.before.clicks, x.after.clicks)}>{num(x.after.clicks)}</TrendValue></td><td className="num">{pos(x.before.position)} → <TrendValue t={trend(x.before.position, x.after.position, "positie")}>{pos(x.after.position)}</TrendValue></td></tr>)}</tbody>
             </table></div>
             <p className="small subtle">Vetgedrukt: de zoekwoorden van de aanpassing. De andere zijn de grootste zoekopdrachten van de pagina vóór de wijziging.</p>
           </>

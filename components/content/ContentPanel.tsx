@@ -7,7 +7,7 @@ import { CustomerInsight, KeywordRelevance } from "./CustomerInsight"
 import { WAIT_NOTE } from "@/lib/content/measuring"
 import { CONTENT_TYPES, contentTypeLabel, contentTypeOf, OTHER_SUGGESTIONS, typesForMeasure, type ContentType } from "@/lib/content/contentType"
 import PageTimeline from "@/components/panel/PageTimeline"
-import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, suggestGoal, suggestThreshold, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
+import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, suggestGoal, suggestThreshold, thin, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
 import { articleVerdict } from "@/lib/content/verdict"
 import { compare, isPageUpdate, judgeUpdate, nextMilestone, OUTCOME_META, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, type UpdatePoint } from "@/lib/content/update"
@@ -24,6 +24,8 @@ const BASIS_META: Record<Basis, { label: string; tone: "success" | "info" | "neu
   aangenomen: { label: "aangenomen", tone: "neutral", hint: "Vaste aanname tot er echte data is" },
 }
 import { num, pct, pos } from "@/lib/format"
+import { trend, versusGoal, type Trend, type TrendUnit } from "@/lib/trend"
+import { TrendValue } from "@/components/panel/TrendValue"
 import {
   type Angle, type ContentIdea, ANGLE_META, effectiveScore, FEEDBACK_TAGS, FORMATS, IMPACT_META, ORIGIN_META, RELEVANCE_META, RELIABILITY_META,
   REVIEW_ROLES, requiredReviews, serviceLabel, STATUS_META, consistencyIssues, type Basis,
@@ -842,7 +844,9 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
   const today = new Date().toISOString().slice(0, 10)
   const dueOf = (d: number) => { if (!changedAt) return null; const x = new Date(`${changedAt.slice(0, 10)}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + d + 3); return x.toISOString().slice(0, 10) }
   const cellFor = (d: number) => (p: UpdatePoint | undefined, f: (p: UpdatePoint) => React.ReactNode) => { const due = dueOf(d); return <td className="num">{p ? f(p) : <Cell state={due && due > today ? "nog-niet" : "niet-binnen"} due={due} />}</td> }
-  const leads = (g: any) => (g ? (g.measurement === "ok" ? g.requests || 0 : 0) + (g.contacts || 0) : null)
+  // Alleen definitieve aanvragen (lead_created als key event); contactformulieren tellen niet
+  const leads = (g: any) => (g && g.measurement === "ok" ? g.requests || 0 : null)
+  const T = (t: Trend | null, node: React.ReactNode) => <TrendValue t={t} vs="ervóór">{node}</TrendValue>
   const label = !m?.baseline ? "Nulmeting volgt" : !j?.outcome ? "Meting loopt" : j.final ? OUTCOME_META[j.outcome].label : `Voorlopig: ${OUTCOME_META[j.outcome].label.toLowerCase()}`
   const tone = j?.outcome && j.final ? OUTCOME_META[j.outcome].tone : "neutral"
   return (
@@ -857,15 +861,15 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
           <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{cols.map(c => <th key={c.d} className="num">Na {c.d} d</th>)}</tr></thead>
           <tbody>
             <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
-            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>)}</Fragment>)}</tr>
-            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => num(cmp(p)!.qImpAfter))}</Fragment>)}</tr>
+            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>))}</Fragment>)}</tr>
+            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)))}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Google: de hele pagina</th></tr>
-            <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => <b>{num(cmp(p)!.clicksAfter, 1)}</b>)}</Fragment>)}</tr>
-            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => num(cmp(p)!.impAfter))}</Fragment>)}</tr>
+            <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>))}</Fragment>)}</tr>
+            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.impressions, cmp(p)!.impAfter), num(cmp(p)!.impAfter)))}</Fragment>)}</tr>
             <tr><th scope="row">Hele site t.o.v. ervóór</th><td className="num subtle">—</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.growth ? `${p.growth >= 1 ? "+" : ""}${Math.round((p.growth - 1) * 100)}%` : "—"))}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Bezoekers (GA4, ter informatie)</th></tr>
-            <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? num(Math.round(p.ga4.views * 28 / p.window.days)) : "—"))}</Fragment>)}</tr>
-            <tr><th scope="row">Aanvragen via de pagina <span className="subtle">(geteld, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => leads(p.ga4) ?? "—")}</Fragment>)}</tr>
+            <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? T(trend(b.ga4?.views, Math.round(p.ga4.views * 28 / p.window.days)), num(Math.round(p.ga4.views * 28 / p.window.days))) : "—"))}</Fragment>)}</tr>
+            <tr><th scope="row">Energiescanaanvragen via de pagina <span className="subtle">(lead_created, geteld, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (leads(p.ga4) === null ? "—" : T(trend(leads(b.ga4), leads(p.ga4)), leads(p.ga4))))}</Fragment>)}</tr>
           </tbody>
         </table>
       )}
@@ -887,10 +891,20 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
   const g = (k: ArticleKey) => ev[k]?.ga4
   const due = (k: ArticleKey) => (idea.published_at ? dueDate(idea.published_at, k) : null)
   // Een cel met een waarde, of met de reden waarom er (nog) geen waarde is
-  const cell = (k: ArticleKey, field: "gsc" | "position" | "ga4" | "ga4-extra" | "requests", get: (x: NonNullable<ContentIdea["evals"]["d7"]>) => number | null | undefined, show: (v: number) => React.ReactNode = v => num(v)) => {
+  // Groen/rood: het doelcijfer op het oordeelsmoment t.o.v. de succesgrens, en na 28 dagen t.o.v. de 28 dagen ervóór
+  const plan = idea.success_plan
+  const goalKey: ArticleKey = planWindowOf(idea) === "d28" && thin(ev.d28) ? "d56" : planWindowOf(idea)
+  const GOAL_METRIC: Record<ContentGoal, string> = { bereik: "views", autoriteit: "impressions", "seo-groei": "clicks", aanvragen: "requests" }
+  const judge = (k: ArticleKey, metric: string, v: number, unit: TrendUnit = "aantal", beforeVal?: number | null): { t: Trend | null; vs: string } | null => {
+    if (plan && plan.threshold !== null && plan.threshold !== undefined && k === goalKey && GOAL_METRIC[plan.goal] === metric && !(plan.goal === "aanvragen" && g(k)?.measurement !== "ok")) return { t: versusGoal(v, plan.threshold), vs: `de succesgrens (${plan.threshold})` }
+    if (showBefore && k === "d28" && beforeVal !== undefined) return { t: trend(beforeVal, v, unit), vs: "de 28 dagen ervóór" }
+    return null
+  }
+  const cell = (k: ArticleKey, field: "gsc" | "position" | "ga4" | "ga4-extra" | "requests", get: (x: NonNullable<ContentIdea["evals"]["d7"]>) => number | null | undefined, show: (v: number) => React.ReactNode = v => num(v), cmp?: (k: ArticleKey, v: number) => { t: Trend | null; vs: string } | null) => {
     const x = ev[k], val = x ? get(x) : null
     const st = cellState(idea, k, field, val)
-    return <td className="num"><Cell state={st} due={due(k)}>{val !== null && val !== undefined ? show(val) : null}</Cell></td>
+    const c = val !== null && val !== undefined && cmp ? cmp(k, val) : null
+    return <td className="num"><Cell state={st} due={due(k)}>{val !== null && val !== undefined ? (c ? <TrendValue t={c.t} vs={c.vs}>{show(val)}</TrendValue> : show(val)) : null}</Cell></td>
   }
   const anyMeasurementIssue = keys.some(k => g(k) && g(k)!.measurement !== "ok")
   const pctOf = (a: number | null | undefined, b: number) => (a === null || a === undefined || !b ? "—" : `${Math.round((a / b) * 100)}%`)
@@ -923,16 +937,16 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         <thead><tr><th>Meting</th>{showBefore && <th className="num">28 d ervóór</th>}{keys.map(k => <th key={k} className="num">Na {k.slice(1)} d</th>)}</tr></thead>
         <tbody>
           <tr className="rt-group"><th colSpan={keys.length + (showBefore ? 2 : 1)}>Bezoekers (GA4)</th></tr>
-          <tr><th scope="row">Bekeken</th>{showBefore && <td className="num">{num(before!.views)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.views, v => <b>{num(v)}</b>)}</Fragment>)}</tr>
-          <tr><th scope="row">Gem. tijd actief op de pagina</th>{showBefore && <td className="num">{dur(before!.engagementSec)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.engagementSec, v => dur(v))}</Fragment>)}</tr>
-          <tr><th scope="row">Binnengekomen via dit artikel</th>{showBefore && <td className="num">{num(before!.landingSessions)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.landingSessions)}</Fragment>)}</tr>
+          <tr><th scope="row">Bekeken</th>{showBefore && <td className="num">{num(before!.views)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.views, v => <b>{num(v)}</b>, (k, v) => judge(k, "views", v, "aantal", before?.views))}</Fragment>)}</tr>
+          <tr><th scope="row">Gem. tijd actief op de pagina</th>{showBefore && <td className="num">{dur(before!.engagementSec)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.engagementSec, v => dur(v), (k, v) => judge(k, "engagementSec", v, "aantal", before?.engagementSec))}</Fragment>)}</tr>
+          <tr><th scope="row">Binnengekomen via dit artikel</th>{showBefore && <td className="num">{num(before!.landingSessions)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.landingSessions, undefined, (k, v) => judge(k, "landingSessions", v, "aantal", before?.landingSessions))}</Fragment>)}</tr>
           <tr><th scope="row">Leest tot onderaan</th>{showBefore && <td className="num">{pctOf(before!.scrolled, before!.views)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.scrolled, v => pctOf(v, ev[k]!.ga4!.views))}</Fragment>)}</tr>
-          <tr><th scope="row">Klikt op de knop naar de energiescan</th>{showBefore && <td className="num">{before!.ctaClicks ?? "—"}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.ctaClicks)}</Fragment>)}</tr>
-          <tr><th scope="row">{keys.some(k => ev[k]?.ga4 && ev[k]!.ga4!.measurement !== "ok") ? "Mogelijke aanvragen (voorlopig)" : "Energiescanaanvragen"}</th>{showBefore && <td className="num">{before!.requests ?? "—"}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "requests", x => x.ga4?.requests, v => <b>{num(v)}</b>)}</Fragment>)}</tr>
+          <tr><th scope="row">Klikt op de knop naar de energiescan</th>{showBefore && <td className="num">{before!.ctaClicks ?? "—"}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.ctaClicks, undefined, (k, v) => judge(k, "ctaClicks", v, "aantal", before?.ctaClicks))}</Fragment>)}</tr>
+          <tr><th scope="row">{keys.some(k => ev[k]?.ga4 && ev[k]!.ga4!.measurement !== "ok") ? "Mogelijke aanvragen (voorlopig)" : "Energiescanaanvragen"}</th>{showBefore && <td className="num">{before!.requests ?? "—"}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "requests", x => x.ga4?.requests, v => <b>{num(v)}</b>, (k, v) => (g(k)?.measurement === "ok" ? judge(k, "requests", v, "aantal", before?.requests) : null))}</Fragment>)}</tr>
           <tr><th scope="row">Contactformulier (geen aanvraag)</th>{showBefore && <td className="num">{before!.contacts ?? "—"}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.contacts)}</Fragment>)}</tr>
           <tr className="rt-group"><th colSpan={keys.length + (showBefore ? 2 : 1)}>Google (Search Console)</th></tr>
-          <tr><th scope="row">Klikken</th>{showBefore && <td />}{keys.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.clicks)}</Fragment>)}</tr>
-          <tr><th scope="row">Vertoningen</th>{showBefore && <td />}{keys.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.impressions)}</Fragment>)}</tr>
+          <tr><th scope="row">Klikken</th>{showBefore && <td />}{keys.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.clicks, undefined, (k, v) => judge(k, "clicks", v))}</Fragment>)}</tr>
+          <tr><th scope="row">Vertoningen</th>{showBefore && <td />}{keys.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.impressions, undefined, (k, v) => judge(k, "impressions", v))}</Fragment>)}</tr>
           <tr><th scope="row">Gem. positie</th>{showBefore && <td />}{keys.map(k => <Fragment key={k}>{cell(k, "position", x => x.position, v => pos(v))}</Fragment>)}</tr>
         </tbody>
       </table>

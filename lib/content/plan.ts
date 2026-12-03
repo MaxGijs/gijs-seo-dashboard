@@ -21,7 +21,7 @@ export const CONTENT_GOALS: Record<ContentGoal, { label: string; metric: string;
   bereik: { label: "Bereik", metric: "Keer bekeken", unit: "keer bekeken", window: "d28", text: "Zoveel mogelijk mensen lezen het, ook als ze nu niets aanvragen (informatief nieuws).", fallback: 50 },
   autoriteit: { label: "Zichtbaarheid in Google", metric: "Vertoningen in Google", unit: "vertoningen", window: "d56", text: "Gijs wordt vaker getoond op het onderwerp; bouwt vertrouwen en posities op.", fallback: 200 },
   "seo-groei": { label: "SEO-groei", metric: "Klikken uit Google", unit: "klikken", window: "d56", text: "Bezoekers via Google op zoekwoorden waar al vraag naar is.", fallback: 6 },
-  aanvragen: { label: "Aanvragen", metric: "Aanvragen via het artikel", unit: "aanvragen", window: "d28", text: "Lezers vragen een energiescan of contact aan (commercieel artikel).", fallback: 1 },
+  aanvragen: { label: "Aanvragen", metric: "Aanvragen via het artikel", unit: "aanvragen", window: "d28", text: "Lezers vragen een energiescan aan (lead_created; commercieel artikel). Contactformulieren tellen niet.", fallback: 1 },
 }
 
 export interface SuccessPlan {

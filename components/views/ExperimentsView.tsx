@@ -20,6 +20,8 @@ import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/component
 import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, summarizeSignals, type Advice, type StatusKey } from "@/lib/measureLogic"
 import { normalize } from "@/lib/format"
 import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
+import type { Trend } from "@/lib/trend"
+import { TrendValue } from "@/components/panel/TrendValue"
 
 function ExpOutcome({ e }: { e: Experiment }) {
   const last = conclusionOf(e)?.result || e.result_28d || e.result_14d
@@ -138,6 +140,7 @@ function ContentExperiments() {
         </button>
       ))}
     </div>
+    <p className="exp-legend small"><span className="delta-up">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down">rood</span> = slechter. Verschillen binnen de meetruis blijven zwart.</p>
     {published.length === 0 ? <div className="card card-pad"><p className="muted">Niets in deze selectie.</p></div> : (
       <div className="table-wrap card exp-table">
         <table className="table">
@@ -157,7 +160,7 @@ function ContentExperiments() {
                     <td className="small">{contentTypeLabel(idea)}</td>
                     <td><span className="exp-goal">{f.goal}</span></td>
                     <td><Badge tone={f.status.tone} dot>{f.status.label}</Badge></td>
-                    <td className="small">{f.last || <span className="subtle">nog geen meting</span>}</td>
+                    <td className="small">{f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="subtle">nog geen meting</span>}</td>
                     <td className="small">{f.next ? <>{dateShort(f.next.date)} <span className="subtle">(dag {f.next.days})</span></> : <span className="subtle">afgerond</span>}</td>
                     <td className="small">{f.warning ? <Badge tone={f.late || f.flags.has("actie") ? "error" : "warning"}>{f.warning}</Badge> : <span className="subtle">—</span>}</td>
                   </tr>
@@ -332,6 +335,7 @@ export default function ExperimentsView() {
               </button>
             ))}
           </div>
+          <p className="exp-legend small"><span className="delta-up">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down">rood</span> = slechter. Verschillen binnen de meetruis blijven zwart.</p>
           <div className="exp-kindline">
             <label className="small" htmlFor="exp-soort">Soort</label>
             <select id="exp-soort" className="input input-sm" value={kindTab} onChange={e => go(e.target.value, filter)}>
@@ -394,6 +398,7 @@ export default function ExperimentsView() {
                                     const bp = b.targetPage ? b.pairPosition : b.position
                                     const rep = latestReport(m)
                                     const g = (k: string) => rep?.rows.find(r => r.key === k)
+                                    const tr = (r?: { better: boolean | null }) => (!r ? null : r.better === null ? "gelijk" : r.better ? "beter" : "slechter") as Trend | null
                                     const shown = rep?.ranking?.shown[0]
                                     const name = placeOf(url) || pointName(m, t) || subjectOf(m, t)
                                     return (
@@ -403,7 +408,7 @@ export default function ExperimentsView() {
                                       <td className="small">{m.query ? `"${m.query}"` : "—"}</td>
                                       <td className="small">{shown ? <>{shown.page}{rep!.ranking!.intendedShown === false && <span className="subtle" title="Google toont een andere URL dan de aangepaste pagina: een signaal om te onderzoeken, geen fout"> (andere URL)</span>}</> : b.targetPage ? <>{b.targetPage}{url && b.targetPage !== url && <span className="subtle" title="Bij de nulmeting toonde Google voor dit zoekwoord een andere URL dan de aangepaste pagina: een signaal om te onderzoeken, geen fout"> (bij nulmeting, andere URL)</span>}</> : <span className="subtle">nog niet gemeten</span>}</td>
                                       <td className="num small">{num(b.impressions ?? 0)} vert. · {num(b.clicks ?? 0)} kl. · {pct(b.ctr)} · {typeof bp === "number" ? `pos. ${pos(bp)}` : "pos. —"}</td>
-                                      <td className="num small">{rep ? <>{num(g("impressions")?.after)} vert. · {num(g("clicks")?.after)} kl. · {pct(g("ctr")?.after)} · pos. {pos(g("position")?.after)}<span className="subtle"> (dag {rep.day})</span></> : <span className="subtle">{(() => { const n = nextMeasurement(m as any); return n ? `dag ${n.days}: ${dateShort(n.date)}` : "—" })()}</span>}</td>
+                                      <td className="num small">{rep ? <><TrendValue t={tr(g("impressions"))}>{num(g("impressions")?.after)} vert.</TrendValue> · <TrendValue t={tr(g("clicks"))}>{num(g("clicks")?.after)} kl.</TrendValue> · <TrendValue t={tr(g("ctr"))}>{pct(g("ctr")?.after)}</TrendValue> · <TrendValue t={tr(g("position"))}>pos. {pos(g("position")?.after)}</TrendValue><span className="subtle"> (dag {rep.day})</span></> : <span className="subtle">{(() => { const n = nextMeasurement(m as any); return n ? `dag ${n.days}: ${dateShort(n.date)}` : "—" })()}</span>}</td>
                                       <td>{rep ? <Badge tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}</Badge> : <Badge tone={STATUS[statusOf(m)].tone} dot>{STATUS[statusOf(m)].label}</Badge>}</td>
                                     </tr>
                                   ) })}</tbody>
