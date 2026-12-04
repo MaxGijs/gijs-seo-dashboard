@@ -23,7 +23,7 @@ const BASIS_META: Record<Basis, { label: string; tone: "success" | "info" | "neu
   afgeleid: { label: "afgeleid", tone: "info", hint: "Door een vaste regel bepaald op basis van gemeten gegevens" },
   aangenomen: { label: "aangenomen", tone: "neutral", hint: "Vaste aanname tot er echte data is" },
 }
-import { num, pct, pos } from "@/lib/format"
+import { dateShort, num, pct, pos } from "@/lib/format"
 import { trend, versusGoal, type Trend, type TrendUnit } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
 import {
@@ -39,6 +39,16 @@ import { ago, scoreTone } from "./ContentView"
 
 const SITE = "https://www.groeninjestraat.nl"
 const FLOW = ["nieuw", "geaccepteerd", "briefing", "concept", "review", "goedgekeurd", "gepubliceerd"] as const
+
+// Kolomkop van een meting: "Na 7 d" met de meetperiode eronder (of de verwachte datum als die nog komt)
+function PointHead({ days, window, due }: { days: number; window?: string | { start: string; end: string } | null; due?: string | null }) {
+  let sub: string | null = null, title: string | undefined
+  if (window) {
+    const [a, b] = typeof window === "string" ? window.split(/\s*[–-]\s*(?=\d{4}-)/) : [window.start, window.end]
+    if (a && b) { sub = `${dateShort(a)} – ${dateShort(b)}`; title = `Gemeten over ${dateNl(a)} t/m ${dateNl(b)}` }
+  } else if (due) { sub = `verwacht ${dateShort(due)}`; title = `Deze meting volgt rond ${dateNl(due)}` }
+  return <th className="num point-head" title={title}>Na {days} d{sub && <span className="point-head-sub">{sub}</span>}</th>
+}
 
 function dateNl(iso?: string | null) {
   return iso ? new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : "datum onbekend"
@@ -858,7 +868,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
       </div>
       {b && (
         <table className="ptable results-table">
-          <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{cols.map(c => <th key={c.d} className="num">Na {c.d} d</th>)}</tr></thead>
+          <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{cols.map(c => <PointHead key={c.d} days={c.d} window={c.p?.window} due={c.p ? null : dueOf(c.d)} />)}</tr></thead>
           <tbody>
             <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
             <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{cols.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>))}</Fragment>)}</tr>
@@ -907,7 +917,8 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
     return <td className="num"><Cell state={st} due={due(k)}>{val !== null && val !== undefined ? (c ? <TrendValue t={c.t} vs={c.vs}>{show(val)}</TrendValue> : show(val)) : null}</Cell></td>
   }
   const anyMeasurementIssue = keys.some(k => g(k) && g(k)!.measurement !== "ok")
-  const pctOf = (a: number | null | undefined, b: number) => (a === null || a === undefined || !b ? "—" : `${Math.round((a / b) * 100)}%`)
+  // GA4 telt het scroll-event per keer; zonder grens kan dat boven 100% uitkomen (bijv. 2 scrolls bij 1 bezoek)
+  const pctOf = (a: number | null | undefined, b: number) => (a === null || a === undefined || !b ? "—" : `${Math.min(100, Math.round((a / b) * 100))}%`)
   return (
     <>
       {pv ? (
@@ -934,7 +945,7 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         <ul className="verdict-more">{v.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
       </details>
       <table className="ptable results-table">
-        <thead><tr><th>Meting</th>{showBefore && <th className="num">28 d ervóór</th>}{keys.map(k => <th key={k} className="num">Na {k.slice(1)} d</th>)}</tr></thead>
+        <thead><tr><th>Meting</th>{showBefore && <th className="num">28 d ervóór</th>}{keys.map(k => <PointHead key={k} days={Number(k.slice(1))} window={ev[k]?.window} due={ev[k] ? null : due(k)} />)}</tr></thead>
         <tbody>
           <tr className="rt-group"><th colSpan={keys.length + (showBefore ? 2 : 1)}>Bezoekers (GA4)</th></tr>
           <tr><th scope="row">Bekeken</th>{showBefore && <td className="num">{num(before!.views)}</td>}{keys.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.views, v => <b>{num(v)}</b>, (k, v) => judge(k, "views", v, "aantal", before?.views))}</Fragment>)}</tr>

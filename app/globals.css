@@ -1938,3 +1938,6 @@ tr.is-picked td { background: var(--accent-050); }
 .new-version { white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .new-version { animation: nv-in .25s ease-out; } }
 @keyframes nv-in { from { opacity: 0; transform: translateY(-4px); } }
+/* Kolomkop van een meting: meetperiode eronder */
+.point-head { vertical-align: bottom; }
+.point-head-sub { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--text-muted, #4b5563); white-space: nowrap; }
