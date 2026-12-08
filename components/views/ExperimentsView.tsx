@@ -20,6 +20,7 @@ import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/component
 import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, summarizeSignals, type Advice, type StatusKey } from "@/lib/measureLogic"
 import { normalize } from "@/lib/format"
 import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
+import { useNewMeasurements } from "@/lib/useNewMeasurements"
 import type { Trend } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
 
@@ -104,6 +105,7 @@ function ContentExperiments() {
   const [cf, setCf] = useState<ExpFilter | "alle">("alle")
   const [open, setOpen] = useState<Set<string>>(new Set())
   const toggle = (id: string) => setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const fresh = useNewMeasurements()
   const facts = useMemo(() => new Map(all.map(i => [i.id, contentFacts(i, ideas || [])])), [all, ideas])
   const published = cf === "alle" ? byType : byType.filter(i => facts.get(i.id)!.flags.has(cf))
   // Bij overig: welke soorten zitten erin (zodat "overig" niet één grote hoop wordt)
@@ -140,6 +142,7 @@ function ContentExperiments() {
         </button>
       ))}
     </div>
+    {(() => { const n = all.filter(i => fresh.keysFor("content", [i.id]).length || fresh.keysFor("update", [i.id]).length).length; return n ? <p className="new-measure-note small"><span className="new-measure">Nieuw</span> {n === 1 ? "1 artikel of pagina heeft" : `${n} artikelen of pagina's hebben`} een nieuwe meting die je nog niet hebt bekeken. Klap de groen gemarkeerde rij open om hem te bekijken.</p> : null })()}
     <p className="exp-legend small"><span className="delta-up">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down">rood</span> = slechter. Verschillen binnen de meetruis blijven zwart.</p>
     {published.length === 0 ? <div className="card card-pad"><p className="muted">Niets in deze selectie.</p></div> : (
       <div className="table-wrap card exp-table">
@@ -147,14 +150,14 @@ function ContentExperiments() {
           <thead><tr><th scope="col">Content</th><th scope="col">Soort</th><th scope="col">Doel</th><th scope="col">Status</th><th scope="col">Laatste resultaat</th><th scope="col">Volgende meting</th><th scope="col">Let op</th></tr></thead>
           <tbody>
             {published.map(idea => {
-              const f = facts.get(idea.id)!, isOpen = open.has(idea.id)
+              const f = facts.get(idea.id)!, isOpen = open.has(idea.id), newKeys = [...fresh.keysFor("content", [idea.id]), ...fresh.keysFor("update", [idea.id])]
               return (
                 <FragmentRow key={idea.id}>
-                  <tr className={`exp-row${isOpen ? " is-open" : ""}`}>
+                  <tr className={`exp-row${isOpen ? " is-open" : ""}${newKeys.length ? " has-new" : ""}`}>
                     <th scope="row">
-                      <button className="exp-toggle" onClick={() => toggle(idea.id)} aria-expanded={isOpen} aria-controls={`cexp-${idea.id}`}>
+                      <button className="exp-toggle" onClick={() => { toggle(idea.id); fresh.markSeen(newKeys) }} aria-expanded={isOpen} aria-controls={`cexp-${idea.id}`}>
                         <ChevronRight aria-hidden className="exp-chev" />
-                        <span className="exp-main"><b>{idea.title}</b><span className="subtle small">{idea.advice === "bijwerken" ? "Aangepast" : "Gepubliceerd"} {dateShort(idea.published_at!)}</span></span>
+                        <span className="exp-main">{newKeys.length > 0 && <span className="new-measure">Nieuwe meting</span>}<b>{idea.title}</b><span className="subtle small">{idea.advice === "bijwerken" ? "Aangepast" : "Gepubliceerd"} {dateShort(idea.published_at!)}</span></span>
                       </button>
                     </th>
                     <td className="small">{contentTypeLabel(idea)}</td>
@@ -289,6 +292,7 @@ export default function ExperimentsView() {
   const shown = needle.length >= 2 ? units.filter(u => u.members.some(hit)) : inKind.filter(u => filter === "alle" || facts.get(u.id)!.flags.has(filter))
   const decided = units.filter(u => u.kind === "experiment" && unitOutcome(u) && OUTCOME_META[unitOutcome(u)!].decisive).length
   const toggle = (id: string) => setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const fresh = useNewMeasurements()
   const plural = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`
   const famPoints = byKind("meting").concat(byKind("experiment")).filter(u => u.members.length > 1)
 
@@ -335,6 +339,7 @@ export default function ExperimentsView() {
               </button>
             ))}
           </div>
+          {(() => { const n = units.filter(u => fresh.keysFor("exp", u.members.map(m => m.id)).length).length; return n ? <p className="new-measure-note small"><span className="new-measure">Nieuw</span> {n === 1 ? "1 meting heeft" : `${n} metingen hebben`} een nieuwe uitslag die je nog niet hebt bekeken. Klap de groen gemarkeerde rij open om hem te bekijken.</p> : null })()}
           <p className="exp-legend small"><span className="delta-up">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down">rood</span> = slechter. Verschillen binnen de meetruis blijven zwart.</p>
           <div className="exp-kindline">
             <label className="small" htmlFor="exp-soort">Soort</label>
@@ -357,13 +362,15 @@ export default function ExperimentsView() {
                     const next = unitNext(u)
                     const isOpen = open.has(u.id) !== (needle.length >= 2 && u.members.length > 1)
                     const st = STATUS[unitStatus(u)], sig = unitSignal(u), f = facts.get(u.id)!
+                    const newKeys = fresh.keysFor("exp", u.members.map(m => m.id))
                     return (
                       <FragmentRow key={u.id}>
-                        <tr className={`exp-row${isOpen ? " is-open" : ""}`} data-unit={u.id}>
+                        <tr className={`exp-row${isOpen ? " is-open" : ""}${newKeys.length ? " has-new" : ""}`} data-unit={u.id}>
                           <th scope="row">
-                            <button className="exp-toggle" onClick={() => toggle(u.id)} aria-expanded={isOpen} aria-controls={`exp-${u.id}`}>
+                            <button className="exp-toggle" onClick={() => { toggle(u.id); fresh.markSeen(newKeys) }} aria-expanded={isOpen} aria-controls={`exp-${u.id}`}>
                               <ChevronRight aria-hidden className="exp-chev" />
                               <span className="exp-main">
+                                {newKeys.length > 0 && <span className="new-measure">Nieuwe meting</span>}
                                 <b>{u.title || subjectOf(e, task)}</b>
                                 {(u.title || u.members.length > 1) && unitPages(u).length > 0 && (() => { const ps = unitPages(u); return <span className="exp-pages">{ps.length === 1 ? "Pagina" : `${ps.length} pagina's`}: {ps.slice(0, 4).join(", ")}{ps.length > 4 ? ` en nog ${ps.length - 4}` : ""}</span> })()}
                                 {u.title && (() => { const qs = unitQueries(u); return qs.length > 1 ? <span className="exp-pages">{qs.length} zoekwoorden: {qs.slice(0, 4).map(q => `"${q}"`).join(", ")}{qs.length > 4 ? ` en nog ${qs.length - 4}` : ""}</span> : null })()}

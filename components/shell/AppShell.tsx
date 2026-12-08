@@ -6,6 +6,7 @@ import { WorkspaceProvider, useWorkspace } from "@/lib/workspace"
 import Sidebar from "./Sidebar"
 import SearchBox from "./SearchBox"
 import AdvicePanel from "@/components/panel/AdvicePanel"
+import MeasurementNews from "@/components/news/MeasurementNews"
 import RunningWarningDialog from "@/components/views/RunningWarningDialog"
 import { Alert, Toasts } from "@/components/ui"
 import { handleSignIn } from "@/app/actions"
@@ -108,6 +109,7 @@ export default function AppShell({ user, children }: { user: User; children: Rea
       </div>
       <AdvicePanel />
       <RunningWarningDialog />
+      <MeasurementNews />
       <Toasts />
     </WorkspaceProvider>
   )
