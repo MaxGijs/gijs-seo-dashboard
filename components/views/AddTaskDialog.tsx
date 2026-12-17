@@ -7,6 +7,8 @@ import type { Level, Priority } from "@/lib/types"
 import { demandForTopic, placePage, queryFor, searchPages, topicTerms, type PlacePage } from "@/lib/places"
 import type { GscRow } from "@/lib/types"
 import { normalize } from "@/lib/format"
+import { blockingRun, blockText } from "@/lib/running"
+import type { Task } from "@/lib/types"
 
 const MAX_PAGES = 25
 type RouteChoice = NonNullable<NewTask["route"]> | "anders"
@@ -16,7 +18,7 @@ const ROUTES: [RouteChoice, string][] = [["inhoud", "Tekst of artikel toevoegen"
 // en automatische meting als de adviezen uit de data. Meerdere pagina's = één taak per pagina,
 // zodat het dashboard per pagina meet wat het oplevert.
 export default function AddTaskDialog({ onClose }: { onClose: () => void }) {
-  const { addTask, toast, openTask, inventory, keywords } = useWorkspace()
+  const { addTask, toast, openTask, inventory, keywords, experiments, contentTries } = useWorkspace()
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
   const [query, setQuery] = useState("")
@@ -70,8 +72,13 @@ export default function AddTaskDialog({ onClose }: { onClose: () => void }) {
   const suggestions = useMemo(() => searchPages(pageSearch, inventory).filter(p => !pages.some(x => x.path === p.path)), [pageSearch, inventory, pages])
   const dup = (p: PlacePage) => pages.filter(x => x.label === p.label).length > 1
 
+  // Wordt deze pagina (of dit zoekwoord) nog gemeten? Dan kan er geen nieuwe SEO-kans bij.
+  const measured = (page?: string, q?: string) =>
+    blockingRun({ key: "nieuw", signal: { page, query: q || undefined }, merged: [] } as unknown as Task, experiments, undefined, contentTries)
   const addPage = (p: PlacePage) => {
     if (pages.some(x => x.path === p.path)) return
+    const hit = goal === "seo" ? measured(p.path) : null
+    if (hit) { setError(blockText(hit)); return }
     if (pages.length >= MAX_PAGES) { setError(`Hooguit ${MAX_PAGES} pagina's tegelijk.`); return }
     setPages(list => [...list, p]); setError(null)
   }
@@ -99,6 +106,10 @@ export default function AddTaskDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault()
     if (!title.trim()) { setError("Geef de taak een titel."); return }
     const base = { description, priority, status, effort, goal, route: goal === "seo" && route !== "anders" ? route : undefined }
+    if (goal === "seo") {
+      const hit = pages.length ? pages.map(p => measured(p.path)).find(Boolean) : query.trim() ? measured(undefined, query.trim()) : null
+      if (hit) { setError(blockText(hit)); return }
+    }
     setBusy(true)
     if (pages.length <= 1) {
       const key = await addTask({ ...base, title, query: goal === "seo" ? (plan[0]?.query || query) : "", page: pages[0]?.path || "" })

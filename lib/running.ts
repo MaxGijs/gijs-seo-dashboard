@@ -1,6 +1,7 @@
 // Loopt er al een meting op dezelfde pagina (of in dezelfde plaats)?
 // Wie opnieuw iets aanpast terwijl de vorige aanpassing nog wordt gemeten, kan minder goed zien of die
-// vorige aanpassing heeft geholpen. Daarom waarschuwen we bij plannen of uitvoeren; we blokkeren niet.
+// vorige aanpassing heeft geholpen. Daarom waarschuwen we bij plannen of uitvoeren. Een nieuwe SEO-kans
+// toevoegen voor een pagina (of zoekwoord) die al gemeten wordt, kan niet: zie blockingRun.
 // Sterkte van de overlap: zelfde pagina, pagina genoemd in de omschrijving van de meting, andere pagina
 // in dezelfde gemeente. Metingen zonder pagina vergelijken we op zoekwoord. Bijgewerkte contentpagina's
 // die nog gemeten worden, tellen ook mee.
@@ -11,6 +12,7 @@ import { nextMeasurement } from "./experiment"
 import { EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate } from "./measureLogic"
 import { normPage, pathsIn, townOf } from "./paths"
 import { prettyPlace } from "./intent"
+import { dateShort } from "./format"
 
 export type OverlapLevel = "kaart" | "pagina" | "genoemd" | "zoekwoord" | "plaats"
 
@@ -130,3 +132,11 @@ export function overlapText(h: RunningHit): string {
 // is die er al, dan tot de eindmeting
 export const waitUntil = (hits: RunningHit[]) => hits.reduce((m, h) => { const d = h.assessed ? h.end : h.firstAssessment; return d > m ? d : m }, "")
 export const waitsForFirst = (hits: RunningHit[]) => hits.some(h => !h.assessed)
+
+// Nieuwe SEO-kans toevoegen: niet toegestaan als op precies die pagina (of, zonder pagina, dat zoekwoord)
+// nog een meting loopt. Dezelfde plaats of een vermelding blokkeert niet; daarvoor blijft de waarschuwing.
+export function blockingRun(task: Task, experiments: Experiment[], today = new Date().toISOString().slice(0, 10), content: RouteTry[] = []): RunningHit | null {
+  return runningMeasurements(task, experiments, today, content).find(h => h.level === "pagina" || h.level === "zoekwoord") || null
+}
+export const blockText = (h: RunningHit) =>
+  `${h.level === "zoekwoord" ? `Op ${h.on[0] || "dit zoekwoord"}` : `Op ${h.on[0] || "deze pagina"}`} loopt al ${h.source === "content" ? "een contentmeting" : "een meting"} (eindmeting rond ${dateShort(h.end)}). Een nieuwe SEO-kans hiervoor kan pas na die meting.`

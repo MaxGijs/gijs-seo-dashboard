@@ -7,7 +7,7 @@ import { buildSiteAdvice, planFor, type SiteAdvice } from "./siteadvice"
 import { buildCtrModel, type CtrModel } from "./ctr"
 import { buildAdhocSignal, kansSignal, signalKey, toPath } from "./signals"
 import { columnOf, isVisible, mergeTasks } from "./workflow"
-import { runningMeasurements, type RunningHit } from "./running"
+import { blockingRun, blockText, runningMeasurements, type RunningHit } from "./running"
 export interface WaitingTask { task: Task; hits: RunningHit[]; until: string }
 import { today } from "./format"
 import type { PageRow } from "./pages"
@@ -618,9 +618,14 @@ export function WorkspaceProvider({ children, user }: { children: ReactNode; use
       risk: "laag",
     }
     const task: Task = { key: signal.key, signal, status: "nieuw", note: null, snoozeUntil: null, snoozed: false, current: true, updatedAt: null, experiments: [] }
+    // Geen nieuwe SEO-kans op een pagina of zoekwoord dat nog gemeten wordt
+    if (goal === "seo" && (query || page)) {
+      const hit = blockingRun(task, experiments, undefined, contentTriesRef.current)
+      if (hit) { toast(blockText(hit), "error"); return null }
+    }
     const ok = await setStatus(task, input.status, {})
     return ok ? signal.key : null
-  }, [keywords, pages, ctrModel, setStatus])
+  }, [keywords, pages, ctrModel, setStatus, experiments, toast])
 
   // Beslissing over een siteadvies vastleggen. Inplannen = bestaande taken plannen en/of per pagina taken maken.
   const decideSiteAdvice = useCallback(async (a: SiteAdvice, decision: "ingepland" | "afgewezen" | "later" | "gezien" | "terug", note?: string) => {
