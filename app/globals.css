@@ -1997,3 +1997,5 @@ tr.is-picked td { background: var(--accent-050); }
 .mr-meta { margin: 0 0 4px; }
 .mr-caption { caption-side: bottom; text-align: left; font-size: var(--fs-xs); color: var(--text-subtle); padding-top: 6px; }
 @container (max-width: 480px) { .mr-pct { display: none; } }
+.news-ov-text b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.news-modal .news-title { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
