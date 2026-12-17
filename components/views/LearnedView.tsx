@@ -73,7 +73,7 @@ export default function LearnedView() {
     <>
       <PageHeader title="Lessen"
         status={!data ? null : { tone: "info", text: `${proven.length ? plural(proven.length, "bewezen les", "bewezen lessen") : "Nog geen bewezen lessen"} uit experimenten (${plural(s?.afgerond ?? 0, "afgerond experiment", "afgeronde experimenten")}). ${plural(applied.length, "voorkeur", "voorkeuren")} uit jullie feedback ${applied.length === 1 ? "wordt" : "worden"} toegepast${pending.length ? `, ${plural(pending.length, "voorstel wacht", "voorstellen wachten")} op bevestiging` : ""}.` }}
-        sub="Wat is bewezen met experimenten, welke voorkeuren komen uit jullie beslissingen, en welke vaste regels gebruikt het systeem. Alles is terug te draaien."
+        about="Wat is bewezen met experimenten, welke voorkeuren komen uit jullie beslissingen, en welke vaste regels gebruikt het systeem. Alles is terug te draaien."
         actions={<button className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => act({ action: "recompute" }, "Lessen opnieuw berekend")}><RotateCcw aria-hidden />Nu opnieuw berekenen</button>}>
         <details className="page-more"><summary>Hoe het systeem leert</summary><p className="page-sub small"><Rule /></p></details>
       </PageHeader>

@@ -7,6 +7,7 @@ import { KIND_META, STATUS_META, type Tone } from "@/lib/workflow"
 import { lostPage1 } from "@/lib/signals"
 import { dateShort, pos } from "@/lib/format"
 import { useWorkspace } from "@/lib/workspace"
+import { InfoTip } from "@/components/v2/ui/tooltip"
 
 export function Badge({ tone = "neutral", children, dot = false, title }: { tone?: Tone; children: ReactNode; dot?: boolean; title?: string }) {
   return <span className={`badge tone-${tone}${dot ? " badge-dot" : ""}`} title={title}>{children}</span>
@@ -158,17 +159,20 @@ export function StatusLine({ tone, children }: { tone: StatusTone; children: Rea
   return <p className={`page-status is-${tone}`}><span className="page-status-dot" aria-hidden />{children}</p>
 }
 
-export function PageHeader({ title, status, sub, actions, children }: {
+// about: uitleg over wat de pagina is (achter een i-knopje naast de titel, niet als lap tekst);
+// sub: alleen voor gegevens die je wilt zien (periode, laatste scan, samenvatting).
+export function PageHeader({ title, status, sub, about, actions, children }: {
   title: ReactNode
   status?: { tone: StatusTone; text: ReactNode } | null
   sub?: ReactNode
+  about?: ReactNode
   actions?: ReactNode
   children?: ReactNode
 }) {
   return (
     <div className="page-head">
       <div className="page-head-main">
-        <h1 className="page-title">{title}</h1>
+        <h1 className="page-title">{title}{about && <InfoTip label="Over deze pagina" content={about} className="page-about" />}</h1>
         {status && <StatusLine tone={status.tone}>{status.text}</StatusLine>}
         {sub && <p className="page-sub">{sub}</p>}
         {children}

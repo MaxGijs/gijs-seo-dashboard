@@ -46,7 +46,7 @@ export default function AnalysesView() {
   if (tab === "audit") {
     return (
       <>
-        <PageHeader title="SEO-analyses" sub="Alle pagina's uit de sitemap naast Search Console: kent Google ze, toont Google ze, en wat is de volgende stap?" actions={<ViewTabs tab="audit" />} />
+        <PageHeader title="SEO-analyses" about="Alle pagina's uit de sitemap naast Search Console: kent Google ze, toont Google ze, en wat is de volgende stap?" actions={<ViewTabs tab="audit" />} />
         <PageAuditView />
       </>
     )

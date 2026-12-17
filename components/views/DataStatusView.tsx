@@ -115,7 +115,7 @@ export default function DataStatusView() {
             ? { tone: (failed ? "problem" : "attention") as StatusTone, text: [failed ? `${failed} ${failed === 1 ? "synchronisatie mislukte" : "synchronisaties mislukten"}` : "", old ? `${old} ${old === 1 ? "bron is" : "bronnen zijn"} verouderd` : ""].filter(Boolean).join(", ") + ". Cijfers en adviezen kunnen daardoor onvolledig zijn." }
             : { tone: "good" as StatusTone, text: "Alle bronnen zijn bijgewerkt." }
         })()}
-        sub="Welke gegevens het dashboard gebruikt, wanneer ze voor het laatst zijn bijgewerkt en wat er misging. Technische fouten, quota en koppelingen staan hier, niet op de andere pagina's."
+        about="Welke gegevens het dashboard gebruikt, wanneer ze voor het laatst zijn bijgewerkt en wat er misging. Technische fouten, quota en koppelingen staan hier, niet op de andere pagina's."
         actions={<button className="btn btn-secondary btn-sm" onClick={load} disabled={loading}><RefreshCw aria-hidden />Vernieuwen</button>} />
 
       {error && <Alert tone="error" title="Datastatus niet opgehaald">{error}</Alert>}

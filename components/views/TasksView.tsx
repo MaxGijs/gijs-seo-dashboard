@@ -7,7 +7,7 @@ import { nextMeasurement } from "@/lib/experiment"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { BellRing, CalendarClock, ChevronRight, Clock, Plus, Eye, KanbanSquare, List, Newspaper, Play, ShieldCheck, TrendingUp, Inbox, SearchX, UserRound, StickyNote, CircleHelp, ClipboardCheck, CheckCheck, Check, Layers } from "lucide-react"
+import { BellRing, CalendarClock, ChevronRight, Clock, Plus, Eye, KanbanSquare, List, Newspaper, Play, ShieldCheck, TrendingUp, Inbox, SearchX, UserRound, StickyNote, CircleHelp, ClipboardCheck, CheckCheck, Check, Layers, SlidersHorizontal } from "lucide-react"
 import { ownerName } from "@/components/OwnerSelect"
 import { readStorage, sortByPriority, useTaskGroups, useWorkspace, writeStorage } from "@/lib/workspace"
 import type { Priority, SignalKind, Status, Task } from "@/lib/types"
@@ -18,6 +18,7 @@ import ReminderDialog from "@/components/reminders/ReminderDialog"
 import BulkExecuteDialog from "./BulkExecuteDialog"
 import MergeDialog from "./MergeDialog"
 import MergeSuggestions from "./MergeSuggestions"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/v2/ui/popover"
 import RunningLabel from "./RunningLabel"
 import RunningSearch from "./RunningSearch"
 import SiteAdviceStrip from "@/components/siteadvice/SiteAdviceStrip"
@@ -301,7 +302,7 @@ export default function TasksView() {
   return (
     <>
       <PageHeader title="Mijn taken" status={boardStatus}
-        sub="Elk SEO-advies en elke contentkans van signaal tot resultaat. Open een kaart om te beslissen, of sleep hem naar een andere kolom."
+        about="Elk SEO-advies en elke contentkans van signaal tot resultaat. Open een kaart om te beslissen, of sleep hem naar een andere kolom."
         actions={<>
           <button className="btn btn-secondary btn-sm" onClick={() => setReminding(true)}><BellRing aria-hidden />Herinnering</button>
           {running.length >= 2 && view === "lijst" && <button className="btn btn-secondary btn-sm" onClick={() => setBulk(true)}><CheckCheck aria-hidden />Meerdere afronden</button>}
@@ -325,25 +326,37 @@ export default function TasksView() {
             <button className={view === "lijst" ? "is-active" : ""} onClick={() => setView("lijst")} aria-pressed={view === "lijst"}><List aria-hidden />Lijst</button>
           </div>
           <button className={`btn btn-sm ${selecting ? "btn-secondary is-on" : "btn-ghost"}`} aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}><Layers aria-hidden />{selecting ? "Stop samenvoegen" : "Samenvoegen"}</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setLegend(l => !l)} aria-expanded={legend}><CircleHelp aria-hidden />Hoe werkt het bord?</button>
+          <button className="icon-btn" onClick={() => setLegend(l => !l)} aria-expanded={legend} aria-label="Hoe werkt het bord?" title="Hoe werkt het bord?"><CircleHelp aria-hidden /></button>
         </div>
         <div className="toolbar-left">
-          <label className="sr-only" htmlFor="prio-filter">Prioriteit</label>
-          <select id="prio-filter" className="select" style={{ width: 170, height: 36, borderRadius: 999 }} value={prio} onChange={e => setPrio(e.target.value as typeof prio)}>
+          <label className="sr-only" htmlFor="text-filter">Zoek op plaats, zoekwoord of pagina (ook lopende metingen)</label>
+          <input id="text-filter" type="search" className="input" style={{ width: 300, height: 36, borderRadius: 999, paddingLeft: 14 }} placeholder="Zoek op plaats, zoekwoord of pagina" value={text} onChange={e => setText(e.target.value)} />
+          {/* Prioriteit en eigenaar achter één knop: minder keuzelijsten in beeld */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className={`btn btn-sm ${prio !== "alle" || owner !== "alle" ? "btn-secondary is-on" : "btn-ghost"}`}>
+                <SlidersHorizontal aria-hidden />Filters{(prio !== "alle" ? 1 : 0) + (owner !== "alle" ? 1 : 0) > 0 ? ` (${(prio !== "alle" ? 1 : 0) + (owner !== "alle" ? 1 : 0)})` : ""}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start">
+              <div style={{ display: "grid", gap: 10 }}>
+          <label className="field-label" htmlFor="prio-filter">Prioriteit</label>
+          <select id="prio-filter" className="select" style={{ width: "100%", height: 36, borderRadius: 999 }} value={prio} onChange={e => setPrio(e.target.value as typeof prio)}>
             <option value="alle">Alle prioriteiten</option>
             <option value="hoog">Hoge prioriteit</option>
             <option value="middel">Middel</option>
             <option value="laag">Laag</option>
           </select>
-          <label className="sr-only" htmlFor="text-filter">Zoek op plaats, zoekwoord of pagina (ook lopende metingen)</label>
-          <input id="text-filter" className="input" style={{ width: 240, height: 36, borderRadius: 999, paddingLeft: 14 }} placeholder="Zoek op plaats, zoekwoord of pagina" value={text} onChange={e => setText(e.target.value)} />
-          <label className="sr-only" htmlFor="owner-filter">Eigenaar</label>
-          <select id="owner-filter" className="select" style={{ width: 170, height: 36, borderRadius: 999 }} value={owner} onChange={e => setOwnerFilter(e.target.value)}>
+          <label className="field-label" htmlFor="owner-filter">Eigenaar</label>
+          <select id="owner-filter" className="select" style={{ width: "100%", height: 36, borderRadius: 999 }} value={owner} onChange={e => setOwnerFilter(e.target.value)}>
             <option value="alle">Iedereen</option>
             <option value="ik">Alleen mijn taken</option>
             <option value="niemand">Niet toegewezen</option>
             {users.filter(u => u.email !== me).map(u => <option key={u.email} value={u.email}>{u.name || u.email}</option>)}
           </select>
+              </div>
+            </PopoverContent>
+          </Popover>
           {filtersActive && <button className="btn btn-ghost btn-sm" onClick={() => { setType("alle"); setPrio("alle"); setText(""); setOwnerFilter("alle") }}>Filters wissen</button>}
         </div>
       </div>

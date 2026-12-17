@@ -56,7 +56,7 @@ export default function CampaignsView() {
           const live = rows.filter(c => c.start_date <= t && effectEnd(c) >= t).length, soon = rows.filter(c => c.start_date > t).length
           return { tone: "info", text: rows.length ? `${live ? `${live} ${live === 1 ? "campagne loopt" : "campagnes lopen"} nu` : "Er loopt nu geen campagne"}${soon ? `, ${soon} gepland` : ""}.` : "Nog geen campagnes vastgelegd." }
         })()}
-        sub="Brieven, flyers, advertenties en informatieavonden zorgen voor bezoek dat niet uit Google komt. Leg ze vast, dan houdt het dashboard er rekening mee: een gele band in de grafiek, en metingen in die periode krijgen geen oordeel."
+        about="Brieven, flyers, advertenties en informatieavonden zorgen voor bezoek dat niet uit Google komt. Leg ze vast, dan houdt het dashboard er rekening mee: een gele band in de grafiek, en metingen in die periode krijgen geen oordeel."
         actions={!form ? <button className="btn btn-primary btn-sm" onClick={() => setForm({ ...EMPTY, start_date: t })}><Plus aria-hidden />Campagne toevoegen</button> : undefined} />
       {err && <Alert tone="error" title="Campagnes konden niet worden geladen">{err}</Alert>}
 

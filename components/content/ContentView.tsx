@@ -79,6 +79,33 @@ export function scoreTone(s: number) {
   return s >= 65 ? "high" : s >= 45 ? "mid" : "low"
 }
 
+
+// Labels op een kaart: herkomst plus de twee belangrijkste; de rest achter "+n" (met de namen in de tooltip).
+// Waarschuwingen en de productiestatus gaan voor; dienst, regio en categorie zijn achtergrond.
+function IdeaTags({ idea, production }: { idea: ContentIdea; production: boolean }) {
+  const tags: { key: string; text: string; node: React.ReactNode }[] = []
+  const add = (key: string, text: string, node: React.ReactNode) => tags.push({ key, text, node })
+  if (production) add("status", STATUS_META[idea.status].label, <Badge tone="success" dot>{STATUS_META[idea.status].label}</Badge>)
+  if (idea.covered_by && !production && idea.status !== "verlopen") add("covered", "Staat al op de site", <Badge tone="warning">Staat al op de site</Badge>)
+  if (idea.status !== "gepubliceerd" && idea.insight?.overlap && idea.insight.overlap.action !== "nieuw") add("overlap", ACTION_SHORT[idea.insight.overlap.action], <Badge tone={idea.insight.overlap.newArticle === "nee" ? "warning" : "neutral"} title={idea.insight.overlap.motivation}>{ACTION_SHORT[idea.insight.overlap.action]}</Badge>)
+  if (idea.status === "nieuw" && idea.insight?.proof === "te-weinig") add("proof", "Te weinig bewijs", <Badge tone="warning" title={PROOF_META["te-weinig"].text}>Te weinig bewijs</Badge>)
+  if (idea.status === "later" && idea.decision_note?.startsWith("Wacht op meting:")) { const t = `Wacht op meting${idea.due_date ? ` tot ${new Date(idea.due_date + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}` : ""}`; add("wait", t, <Badge tone="info" title={idea.decision_note}>{t}</Badge>) }
+  if (idea.status === "verlopen") add("expired", "Automatisch gearchiveerd", <Badge tone="neutral" title={idea.decision_note || undefined}>Automatisch gearchiveerd</Badge>)
+  if (idea.status === "gepubliceerd") add("type", contentTypeLabel(idea), <Badge tone="neutral">{contentTypeLabel(idea)}</Badge>)
+  if (idea.insight) { const c = CATEGORY_META[idea.insight.kind]; add("cat", c?.short || "", <Badge tone={["A", "B", "C", "D", "E", "F"].includes(idea.insight.kind) ? "info" : "warning"} title={c?.label}>{c?.short}</Badge>) }
+  if (idea.impact && idea.impact !== "overig") add("impact", IMPACT_META[idea.impact].label, <Badge tone="neutral">{IMPACT_META[idea.impact].label}</Badge>)
+  add("service", serviceLabel(idea.service), <Badge tone="neutral">{serviceLabel(idea.service)}</Badge>)
+  if (idea.regions.length > 0) { const r = idea.regions.map(x => x[0].toUpperCase() + x.slice(1)).join(", "); add("regions", r, <Badge tone="info">{r}</Badge>) }
+  const shown = tags.slice(0, 2), rest = tags.slice(2)
+  return (
+    <span className="idea-tags">
+      <span className="idea-origin">{ORIGIN_ICON[idea.origin]}{ORIGIN_META[idea.origin].label}</span>
+      {shown.map(t => <span key={t.key} style={{ display: "contents" }}>{t.node}</span>)}
+      {rest.length > 0 && <span className="idea-tags-more" title={rest.map(t => t.text).join(" · ")}>+{rest.length}</span>}
+    </span>
+  )
+}
+
 function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { idea: ContentIdea; onOpen: () => void; merged?: ContentIdea[]; selecting?: boolean; picked?: boolean; pickable?: boolean }) {
   const s = effectiveScore(idea)
   const src = newestSource(idea)
@@ -90,20 +117,7 @@ function IdeaCard({ idea, onOpen, merged = [], selecting, picked, pickable }: { 
         <strong>{s}</strong><small>{idea.score_override !== null ? "aangepast" : "score"}</small>
       </span>
       <span className="idea-main">
-        <span className="idea-tags">
-          <span className="idea-origin">{ORIGIN_ICON[idea.origin]}{ORIGIN_META[idea.origin].label}</span>
-          {idea.impact && idea.impact !== "overig" && <Badge tone="neutral">{IMPACT_META[idea.impact].label}</Badge>}
-          {idea.status === "gepubliceerd" && <Badge tone="neutral">{contentTypeLabel(idea)}</Badge>}
-          {idea.status !== "gepubliceerd" && idea.insight?.overlap && idea.insight.overlap.action !== "nieuw" && <Badge tone={idea.insight.overlap.newArticle === "nee" ? "warning" : "neutral"} title={idea.insight.overlap.motivation}>{ACTION_SHORT[idea.insight.overlap.action]}</Badge>}
-          {idea.status === "nieuw" && idea.insight?.proof === "te-weinig" && <Badge tone="warning" title={PROOF_META["te-weinig"].text}>Te weinig bewijs</Badge>}
-          {idea.insight && <Badge tone={["A", "B", "C", "D", "E", "F"].includes(idea.insight.kind) ? "info" : "warning"} title={CATEGORY_META[idea.insight.kind]?.label}>{CATEGORY_META[idea.insight.kind]?.short}</Badge>}
-          <Badge tone="neutral">{serviceLabel(idea.service)}</Badge>
-          {idea.regions.length > 0 && <Badge tone="info">{idea.regions.map(r => r[0].toUpperCase() + r.slice(1)).join(", ")}</Badge>}
-          {production && <Badge tone="success" dot>{STATUS_META[idea.status].label}</Badge>}
-          {idea.covered_by && !production && idea.status !== "verlopen" && <Badge tone="warning">Staat al op de site</Badge>}
-          {idea.status === "verlopen" && <Badge tone="neutral" title={idea.decision_note || undefined}>Automatisch gearchiveerd</Badge>}
-          {idea.status === "later" && idea.decision_note?.startsWith("Wacht op meting:") && <Badge tone="info" title={idea.decision_note}>Wacht op meting{idea.due_date ? ` tot ${new Date(idea.due_date + "T12:00:00Z").toLocaleDateString("nl-NL", { day: "numeric", month: "short" })}` : ""}</Badge>}
-        </span>
+        <IdeaTags idea={idea} production={production} />
         {merged.length > 0 && <span className="merged-banner"><Layers aria-hidden />Samengevoegd · {merged.length + 1} ideeën, één artikel</span>}
         <span className="idea-title">{idea.title}</span>
         {merged.length > 0 && <span className="merged-names">{merged.slice(0, 3).map(m => <span key={m.id}>+ {m.title}</span>)}{merged.length > 3 ? <span>en nog {merged.length - 3}</span> : null}</span>}
@@ -406,7 +420,8 @@ export default function ContentView() {
   return (
     <>
       <PageHeader title="Contentkansen" status={pageStatus}
-        sub={<>Het dashboard stelt voor; een medewerker beslist, schrijft en publiceert. Er wordt nooit automatisch gepubliceerd.{data?.lastScan ? ` Laatste scan ${ago(data.lastScan.run_at)}.` : ""}</>}
+        about="Het dashboard stelt voor; een medewerker beslist, schrijft en publiceert. Er wordt nooit automatisch gepubliceerd."
+        sub={data?.lastScan ? `Laatste scan ${ago(data.lastScan.run_at)}.` : undefined}
         actions={<>
           <button className="btn btn-secondary btn-sm" onClick={scan} disabled={scanning || !data}>
             <RefreshCw aria-hidden style={scanning ? { animation: "spin 1s linear infinite" } : undefined} />{scanning ? "Bronnen lezen…" : "Nu zoeken naar kansen"}

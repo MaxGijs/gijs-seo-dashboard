@@ -65,7 +65,7 @@ export default function SeoKansenView() {
   return (
     <>
       <PageHeader title="SEO-kansen" status={status}
-        sub="Losse adviezen per zoekwoord of pagina. Het dashboard stelt voor, jij beslist. Adviezen voor de hele site staan bij Siteadvies."
+        about="Losse adviezen per zoekwoord of pagina. Het dashboard stelt voor, jij beslist. Adviezen voor de hele site staan bij Siteadvies."
         actions={<Link href="/taken" className="btn btn-secondary btn-sm">Bord in Mijn taken</Link>} />
 
       <div className="card" style={{ marginBottom: 20 }}>

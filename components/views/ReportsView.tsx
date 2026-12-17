@@ -57,7 +57,7 @@ export default function ReportsView() {
     <>
       <PageHeader title="Vrijdagrapport"
         status={!rows ? null : rows.length ? { tone: "info", text: `Laatste rapport t/m ${dateShort(rows[0].week_end)}: ${rows[0].summary.headline.replace(/\.$/, "")}.` } : { tone: "info", text: "Nog geen rapport. Het eerste verschijnt vrijdagmiddag." }}
-        sub="Elke vrijdagmiddag automatisch vastgelegd, ook als er weinig verandert. Zo zie je hoe de website zich week na week ontwikkelt."
+        about="Elke vrijdagmiddag automatisch vastgelegd, ook als er weinig verandert. Zo zie je hoe de website zich week na week ontwikkelt."
         actions={<button className="btn btn-secondary btn-sm" disabled={busy} onClick={make}><RotateCcw className={busy ? "spin" : ""} aria-hidden />{busy ? "Bezig…" : "Rapport van deze week nu maken"}</button>} />
       {err && <Alert tone="error" title="Rapporten konden niet worden geladen">{err}</Alert>}
       {!rows ? <Skeleton height={200} /> : rows.length === 0 ? (

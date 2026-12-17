@@ -40,7 +40,7 @@ export default function SiteAdviceView() {
     <>
       <PageHeader title="Siteadvies"
         status={loading ? null : !advice.length ? { tone: "good", text: "Geen advies voor de hele site op dit moment." } : { tone: advice.some(x => x.priority === "hoog") ? "attention" : "info", text: `${advice.length} ${advice.length === 1 ? "advies" : "adviezen"} voor de hele site. Het belangrijkste: ${advice[0].title.replace(/\.$/, "")}.` }}
-        sub="Adviezen voor de hele site, niet per losse pagina. Automatisch berekend uit alle data, metingen, lessen en jullie beslissingen. Losse adviezen per zoekwoord of pagina staan bij SEO-kansen." />
+        about="Adviezen voor de hele site, niet per losse pagina. Automatisch berekend uit alle data, metingen, lessen en jullie beslissingen. Losse adviezen per zoekwoord of pagina staan bij SEO-kansen." />
 
       {loading ? <Skeleton height={120} /> : (
         <div className="learn-stats">

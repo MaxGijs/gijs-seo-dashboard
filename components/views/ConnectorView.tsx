@@ -54,7 +54,7 @@ export default function ConnectorView() {
     <>
       <PageHeader title="Claude-koppeling"
         status={!rows ? null : active.length ? { tone: "good", text: `${active.length} ${active.length === 1 ? "actieve koppeling" : "actieve koppelingen"}.` } : { tone: "info", text: "Nog geen actieve koppeling." }}
-        sub="Praat in de Claude-app met het dashboard: vraag wat er vandaag moet gebeuren, voeg taken toe, plan ze in of meld ze als uitgevoerd. Loopt via je eigen Claude-abonnement, zonder extra kosten." />
+        about="Praat in de Claude-app met het dashboard: vraag wat er vandaag moet gebeuren, voeg taken toe, plan ze in of meld ze als uitgevoerd. Loopt via je eigen Claude-abonnement, zonder extra kosten." />
       {err && <Alert tone="error" title="Koppelingen konden niet worden geladen">{err}</Alert>}
 
       <div className="connector-grid">

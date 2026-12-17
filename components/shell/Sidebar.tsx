@@ -66,7 +66,7 @@ export default function Sidebar({ user }: { user: { name?: string | null; email?
               <Link href={item.href} className={`nav-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined} title={item.label}>
                 <Icon aria-hidden />
                 <span>{item.label}</span>
-                {count ? <em className="nav-count" style={{ fontStyle: "normal" }} aria-label={`${count} openstaand`}>{count}</em> : null}
+                {count ? <em className={`nav-count${item.href === "/vandaag" ? "" : " nav-count-quiet"}`} style={{ fontStyle: "normal" }} aria-label={`${count} openstaand`}>{count}</em> : null}
               </Link>
             </li>
           )

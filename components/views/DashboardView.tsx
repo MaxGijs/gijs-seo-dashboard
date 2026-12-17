@@ -1,5 +1,6 @@
 "use client"
 
+import { InfoTip } from "@/components/v2/ui/tooltip"
 import CruxTrend from "@/components/dashboard/CruxTrend"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -538,8 +539,7 @@ function GoogleDevelopment({ data, loading }: { data: DashboardData | null; load
     <section className="card dash-dev" aria-labelledby="dev-title">
       <div className="card-head">
         <div>
-          <h2 className="card-title" id="dev-title"><TrendingUp aria-hidden />Ontwikkeling in Google</h2>
-          <p className="card-sub">Laatste 8 weken, per week. Alleen met minstens {TREND_MIN_IMPRESSIONS} vertoningen in 4 weken, zodat toeval niet bovenaan komt. Merkzoekwoorden tellen niet mee.</p>
+          <h2 className="card-title" id="dev-title"><TrendingUp aria-hidden />Ontwikkeling in Google<InfoTip label="Hoe tellen we?" content={<>Laatste 8 weken, per week. Alleen met minstens {TREND_MIN_IMPRESSIONS} vertoningen in 4 weken, zodat toeval niet bovenaan komt. Merkzoekwoorden tellen niet mee.</>} /></h2>
         </div>
         <div className="seg" role="tablist" aria-label="Zoekwoorden of pagina's">
           <button role="tab" aria-selected={kind === "keywords"} className={kind === "keywords" ? "is-active" : ""} onClick={() => setKind("keywords")}>Zoekwoorden</button>

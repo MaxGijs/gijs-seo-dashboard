@@ -5,7 +5,7 @@
 // een nieuw voorstel.
 
 import { useMemo, useState } from "react"
-import { Layers, X } from "lucide-react"
+import { ChevronDown, Layers, X } from "lucide-react"
 import { useWorkspace } from "@/lib/workspace"
 import { mergeSuggestions, type MergeSuggestion } from "@/lib/mergeSuggest"
 import { gainShort, pos } from "@/lib/format"
@@ -23,6 +23,7 @@ export default function MergeSuggestions() {
   const [dismissed, setDismissed] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readDismissed()))
   const [open, setOpen] = useState<MergeSuggestion | null>(null)
   const [all, setAll] = useState(false)
+  const [expanded, setExpanded] = useState(false)   // standaard één rustige regel; uitklappen voor de details
   const list = useMemo(() => mergeSuggestions(tasks, dismissed), [tasks, dismissed])
   if (loading || !list.length) return null
   const dismiss = (id: string) => {
@@ -33,7 +34,14 @@ export default function MergeSuggestions() {
 
   return (
     <section className="merge-suggest" aria-labelledby="merge-suggest-title">
-      <h2 className="merge-suggest-title" id="merge-suggest-title"><Layers aria-hidden />Samenvoegen voorgesteld<span className="chip-count">{list.length}</span></h2>
+      <h2 className="merge-suggest-title" id="merge-suggest-title">
+        <button type="button" className="merge-suggest-toggle" aria-expanded={expanded} onClick={() => setExpanded(x => !x)}>
+          <Layers aria-hidden />
+          <span>{list.length === 1 ? "1 voorstel" : `${list.length} voorstellen`} om kaarten samen te voegen<span className="subtle">: {list.slice(0, 2).map(x => x.title).join(", ")}{list.length > 2 ? ` en ${list.length - 2} meer` : ""}</span></span>
+          <ChevronDown aria-hidden className="merge-suggest-chev" />
+        </button>
+      </h2>
+      {expanded && <>
       <ul className="merge-suggest-list">
         {shown.map(s => (
           <li key={s.id} className="merge-suggest-item">
@@ -54,6 +62,7 @@ export default function MergeSuggestions() {
         ))}
       </ul>
       {list.length > SHOW && <button className="link-btn merge-suggest-more" onClick={() => setAll(a => !a)}>{all ? "Toon minder" : `Toon alle ${list.length} voorstellen`}</button>}
+      </>}
       {open && <MergeDialog tasks={open.tasks} initialMain={open.tasks[0].key} initialGroup={open.title} onClose={() => setOpen(null)} />}
     </section>
   )
