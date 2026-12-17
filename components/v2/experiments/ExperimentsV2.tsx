@@ -16,7 +16,7 @@ import type { ContentIdea } from "@/lib/content/model"
 import { ArticleResults } from "@/components/content/ContentPanel"
 import type { Experiment, Task } from "@/lib/types"
 import { dateLong, dateShort, normalize, num, pos } from "@/lib/format"
-import { Badge, EmptyState, PageHeader, Skeleton, type StatusTone } from "@/components/ui"
+import { EmptyState, PageHeader, Skeleton, type StatusTone } from "@/components/ui"
 import AccuracyCard from "@/components/views/AccuracyCard"
 import { goalOf, KIND_META, nextMeasurement, OUTCOME_META, type ExpKind } from "@/lib/experiment"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
@@ -34,6 +34,7 @@ import { DataTable } from "../ui/data-table"
 import { StatStrip, type Stat } from "../ui/stat-strip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { InfoTip } from "../ui/tooltip"
+import { StatusDot } from "../ui/status-dot"
 
 // ── Gedeeld ────────────────────────────────────────────────────────────────
 
@@ -76,9 +77,7 @@ function MoreFilter({ value, onChange, count }: { value: ExpFilter | "alle"; onC
 }
 
 const Late = ({ children, tone = "amber" }: { children: React.ReactNode; tone?: "amber" | "red" }) => (
-  <span className={cn("inline-flex items-start gap-1.5", tone === "red" ? "text-danger" : "text-amber")}>
-    <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", tone === "red" ? "bg-danger" : "bg-amber")} />{children}
-  </span>
+  <StatusDot tone={tone === "red" ? "error" : "warning"} className={tone === "red" ? "text-danger" : "text-amber"}>{children}</StatusDot>
 )
 const None = () => <span className="text-subtle">—</span>
 const SUIT: Record<string, string> = { "Genoeg data": "Te weinig data", "Pagina oud genoeg": "Pagina te jong", "Zoekwoord en doelpagina kloppen": "Doelpagina klopt niet", "Stabiele nulmeting": "Onrustige nulmeting", "Eén herkenbare verandering": "Overlap", "Resultaat is meetbaar": "Niet meetbaar" }
@@ -105,7 +104,7 @@ function UnitDetail({ u, task, byKey, openTask, hit }: { u: Unit; task?: Task; b
       const url = pagesOf(m)[0] || null, name = placeOf(url) || pointName(m, t) || subjectOf(m, t)
       return <span className="flex flex-col">{t ? <button type="button" className="link-btn text-left" onClick={ev => { ev.stopPropagation(); openTask(t.key) }}>{name}</button> : <b className="font-semibold">{name}</b>}{url && <span className="text-xs text-subtle break-all">{url}</span>}</span>
     } },
-    { id: "signaal", header: "Signaal", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <Badge tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}</Badge> : <Badge tone={STATUS[statusOf(m)].tone} dot>{STATUS[statusOf(m)].label}</Badge> } },
+    { id: "signaal", header: "Signaal", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <StatusDot tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}</StatusDot> : <StatusDot tone={STATUS[statusOf(m)].tone}>{STATUS[statusOf(m)].label}</StatusDot> } },
     { id: "laatste", header: "Laatste meting", meta: { priority: 2, label: "Laatste meting" }, cell: ({ row: { original: { m } } }) => {
       const rep = latestReport(m)
       if (!rep) { const n = nextMeasurement(m as any); return <span className="text-subtle">{n ? `dag ${n.days}: ${dateShort(n.date)}` : "—"}</span> }
@@ -170,7 +169,7 @@ function SeoTab() {
         </span>
       )
     } },
-    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <Badge tone={st.tone} dot>{st.label}</Badge> } },
+    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <StatusDot tone={st.tone}>{st.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[170px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
       if (sig) { const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null; return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="text-subtle"> · dag {f.lastDay}</span>}</span> }
@@ -267,7 +266,7 @@ function ContentTab() {
         <span className="text-xs text-subtle">{contentTypeLabel(i)} · {i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span>
       </span>
     ) },
-    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <Badge tone={f.status.tone} dot>{f.status.label}</Badge> } },
+    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="text-subtle">nog geen meting</span>
