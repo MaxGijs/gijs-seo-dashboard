@@ -24,8 +24,8 @@ declare module "@tanstack/react-table" {
 }
 
 // Letterlijke klassen (Tailwind leest ze uit de bron)
-const SHOW: Record<1 | 2 | 3, string> = { 1: "", 2: "hidden @[760px]:table-cell", 3: "hidden @[1040px]:table-cell" }
-const COMPACT: Record<2 | 3, string> = { 2: "@[760px]:hidden", 3: "@[1040px]:hidden" }
+const SHOW: Record<1 | 2 | 3, string> = { 1: "", 2: "hidden @[760px]:table-cell", 3: "hidden @[1280px]:table-cell" }
+const COMPACT: Record<2 | 3, string> = { 2: "@[760px]:hidden", 3: "@[1280px]:hidden" }
 
 export interface DataTableProps<T> {
   data: T[]
@@ -68,7 +68,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
               {hg.headers.map((h, i) => {
                 const m = h.column.columnDef.meta || {}
                 return (
-                  <th key={h.id} scope="col" className={cn("px-4 py-2.5 text-left text-xs font-semibold text-subtle", m.align === "right" && "text-right", SHOW[m.priority || 1], i === 0 && "w-[44%] @[1040px]:w-[34%]", m.className)}>
+                  <th key={h.id} scope="col" className={cn("px-4 py-2.5 text-left text-xs font-semibold text-subtle", m.align === "right" && "text-right", SHOW[m.priority || 1], i === 0 && "w-[46%] @[760px]:w-[36%] @[1280px]:w-[30%]", m.className)}>
                     {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
                   </th>
                 )

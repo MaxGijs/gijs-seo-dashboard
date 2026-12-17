@@ -1973,3 +1973,5 @@ tr.is-picked td { background: var(--accent-050); }
 .results-help summary { cursor: pointer; font-size: var(--fs-xs); color: var(--text-subtle); display: inline-flex; align-items: center; gap: 4px; }
 .results-help summary:hover { color: var(--green-800); }
 .results-help[open] summary { margin-bottom: 4px; }
+/* Badges in tabellen van het nieuwe systeem mogen afbreken in plaats van over de volgende kolom te lopen */
+.v2 table .badge { white-space: normal; text-align: left; line-height: 1.35; }

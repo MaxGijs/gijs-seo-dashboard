@@ -26,7 +26,7 @@ import { useNewMeasurements } from "@/lib/useNewMeasurements"
 import { TrendValue } from "@/components/panel/TrendValue"
 import type { Trend } from "@/lib/trend"
 import {
-  ExpDetail, FamilyRename, Learned, pagesOf, placeOf, pointName, Reliability, searchText, subjectOf,
+  ExpDetail, FamilyRename, Learned, pagesOf, placeOf, pointName, searchText, subjectOf,
   unitNext, unitOutcome, unitPages, unitQueries, unitsOf, unitSignal, unitStatus, type Unit,
 } from "@/components/views/ExperimentsView"
 import { cn } from "@/lib/utils"
@@ -81,6 +81,7 @@ const Late = ({ children, tone = "amber" }: { children: React.ReactNode; tone?: 
   </span>
 )
 const None = () => <span className="text-subtle">—</span>
+const SUIT: Record<string, string> = { "Genoeg data": "Te weinig data", "Pagina oud genoeg": "Pagina te jong", "Zoekwoord en doelpagina kloppen": "Doelpagina klopt niet", "Stabiele nulmeting": "Onrustige nulmeting", "Eén herkenbare verandering": "Overlap", "Resultaat is meetbaar": "Niet meetbaar" }
 
 // ── SEO ────────────────────────────────────────────────────────────────────
 
@@ -183,7 +184,11 @@ function SeoTab() {
       const f = facts.get(u.id)!
       if (f.late) return <Late tone="red">Meting te laat</Late>
       if (f.flags.has("beinvloed")) return <span title={f.influenced.join("; ") || undefined}><Late>Beïnvloed door een andere aanpassing</Late></span>
-      if (u.members[0].suitability && !u.members[0].suitability.ok && u.kind !== "validatie") return <Reliability u={u} />
+      if (u.members[0].suitability && !u.members[0].suitability.ok && u.kind !== "validatie") {
+        // Eén korte reden, de rest in de tooltip (geen rij vol badges)
+        const failed = [...new Set(u.members.flatMap(m => (m.suitability?.checks || []).filter(c => c.state === "fout").map(c => SUIT[c.label] || c.label)))]
+        return failed.length ? <span title={failed.join(", ")}><Late>{failed[0]}{failed.length > 1 ? ` (+${failed.length - 1})` : ""}</Late></span> : <None />
+      }
       if (f.flags.has("actie")) return <Late tone="red">Actie nodig</Late>
       return <None />
     } },
