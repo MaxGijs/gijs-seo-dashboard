@@ -24,7 +24,7 @@ import { useNewMeasurements } from "@/lib/useNewMeasurements"
 import type { Trend } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
 
-function ExpOutcome({ e }: { e: Experiment }) {
+export function ExpOutcome({ e }: { e: Experiment }) {
   const last = conclusionOf(e)?.result || e.result_28d || e.result_14d
   const pred = e.predicted?.gain ?? e.baseline?.predictedGain
   const lines: string[] = []
@@ -49,7 +49,7 @@ const TYPE_LABEL: Record<string, string> = {
 }
 
 // Wat heeft Gijs geleerd? Per soort aanpassing: hoeveel experimenten, hoeveel succesvol, voorspeld vs werkelijk
-function Learned({ experiments: all }: { experiments: Experiment[] }) {
+export function Learned({ experiments: all }: { experiments: Experiment[] }) {
   // Alleen echte experimenten; een familie telt als één (eerste meetpunt staat voor de familie)
   const seen = new Set<string>()
   const experiments = all.filter(e => (e.kind || "experiment") === "experiment").filter(e => { const k = e.family_id || e.id; if (seen.has(k)) return false; seen.add(k); return true })
@@ -186,8 +186,8 @@ function ContentExperiments() {
 
 // ── Overzicht: per soort, families als één rij ─────────────────────────────
 
-interface Unit { id: string; kind: ExpKind; members: Experiment[]; title: string | null }
-function unitsOf(experiments: Experiment[]): Unit[] {
+export interface Unit { id: string; kind: ExpKind; members: Experiment[]; title: string | null }
+export function unitsOf(experiments: Experiment[]): Unit[] {
   const map = new Map<string, Unit>()
   for (const e of experiments) {
     const id = e.family_id || e.id
@@ -198,7 +198,7 @@ function unitsOf(experiments: Experiment[]): Unit[] {
   return [...map.values()].sort((a, b) => b.members[0].changed_at.localeCompare(a.members[0].changed_at))
 }
 // Welke pagina's onder een familie of groep vallen
-const unitPages = (u: Unit) => [...new Set(u.members.flatMap(m => [m.baseline?.targetPage || m.page, ...(m.target_pages || [])]).filter((p): p is string => !!p))]
+export const unitPages = (u: Unit) => [...new Set(u.members.flatMap(m => [m.baseline?.targetPage || m.page, ...(m.target_pages || [])]).filter((p): p is string => !!p))]
 
 // "Hengelo (Overijssel)" en "Hengelo (Gelderland)" zijn verschillende meetpunten: naam uit de volledige URL
 const cap = (x: string) => x.split("-").map(w => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(" ")
@@ -208,15 +208,15 @@ export const placeOf = (path?: string | null) => {
   if (seg[0] !== "regio" || seg.length < 2) return null
   return seg.length >= 3 ? `${cap(seg[seg.length - 1])} (${cap(seg[1])})` : cap(seg[1])
 }
-const changedOf = (e: Experiment): string[] => e.changed_pages || []
-const pagesOf = (e: Experiment) => { const c = changedOf(e); return [...new Set((c.length ? c : [e.baseline?.targetPage, e.page, ...(e.target_pages || [])]).filter((p): p is string => typeof p === "string" && !!p))] }
-function unitStatus(u: Unit): StatusKey {
+export const changedOf = (e: Experiment): string[] => e.changed_pages || []
+export const pagesOf = (e: Experiment) => { const c = changedOf(e); return [...new Set((c.length ? c : [e.baseline?.targetPage, e.page, ...(e.target_pages || [])]).filter((p): p is string => typeof p === "string" && !!p))] }
+export function unitStatus(u: Unit): StatusKey {
   if (u.members.length === 1) return statusOf(u.members[0])
   if (u.members.every(m => m.outcome)) { const o = familyOutcome(u.members.map(m => m.outcome as Outcome)); return o === "succesvol" ? "positief" : o === "niet_succesvol" ? "negatief" : o === "onduidelijk" ? "neutraal" : "afgerond" }
   const st = u.members.map(statusOf)
   return st.includes("verlengd") ? "verlengd" : st.includes("vroeg") ? "vroeg" : "wacht"
 }
-function unitSignal(u: Unit) {
+export function unitSignal(u: Unit) {
   const reps = u.members.map(latestReport).filter((r): r is NonNullable<typeof r> => !!r)
   if (!reps.length) return null
   const sum = summarizeSignals(reps.map(r => r.effect))
@@ -224,11 +224,11 @@ function unitSignal(u: Unit) {
   const advice: Advice = sum.overall === "onvoldoende" ? "verder meten" : sum.overall === "positief" ? "behouden" : sum.overall === "negatief" ? "onderzoeken" : provisional ? "verder meten" : "opnieuw optimaliseren"
   return { ...sum, advice, measured: reps.length }
 }
-const searchText = (e: Experiment, t?: Task) => normalize([...changedOf(e), e.page, e.baseline?.targetPage, ...(e.target_pages || []), e.query, ...(e.target_queries || []), e.description, e.family_title, t?.signal.headline, ...pagesOf(e).map(placeOf)].filter(Boolean).join(" ").replace(/[-/]/g, " "))
+export const searchText = (e: Experiment, t?: Task) => normalize([...changedOf(e), e.page, e.baseline?.targetPage, ...(e.target_pages || []), e.query, ...(e.target_queries || []), e.description, e.family_title, t?.signal.headline, ...pagesOf(e).map(placeOf)].filter(Boolean).join(" ").replace(/[-/]/g, " "))
 
-const unitQueries = (u: Unit) => [...new Set(u.members.flatMap(m => [m.query, ...(m.target_queries || [])]).filter((q): q is string => !!q))]
+export const unitQueries = (u: Unit) => [...new Set(u.members.flatMap(m => [m.query, ...(m.target_queries || [])]).filter((q): q is string => !!q))]
 
-function FamilyRename({ u }: { u: Unit }) {
+export function FamilyRename({ u }: { u: Unit }) {
   const { reload } = useWorkspace()
   const [edit, setEdit] = useState(false)
   const [name, setName] = useState(u.title || "")
@@ -255,13 +255,13 @@ function FamilyRename({ u }: { u: Unit }) {
   )
 }
 
-const unitOutcome = (u: Unit): Outcome | null => (u.members.length > 1 ? familyOutcome(u.members.map(m => m.outcome as Outcome | null)) : (u.members[0].outcome as Outcome | null))
-const unitNext = (u: Unit) => u.members.map(m => nextMeasurement(m as any)).filter(Boolean).sort((a, b) => a!.date.localeCompare(b!.date))[0] || null
-const subjectOf = (e: Experiment, task?: Task) => (task ? (task.signal.query ? `"${task.signal.query}"` : task.signal.headline) : e.query ? `"${e.query}"` : e.page || e.advice_key)
+export const unitOutcome = (u: Unit): Outcome | null => (u.members.length > 1 ? familyOutcome(u.members.map(m => m.outcome as Outcome | null)) : (u.members[0].outcome as Outcome | null))
+export const unitNext = (u: Unit) => u.members.map(m => nextMeasurement(m as any)).filter(Boolean).sort((a, b) => a!.date.localeCompare(b!.date))[0] || null
+export const subjectOf = (e: Experiment, task?: Task) => (task ? (task.signal.query ? `"${task.signal.query}"` : task.signal.headline) : e.query ? `"${e.query}"` : e.page || e.advice_key)
 // Deel van de taaktitel na het streepje ("… – Hardenberg") als naam van het meetpunt
-const pointName = (e: Experiment, task?: Task) => { const t = (task?.signal.headline || "").split(" — ")[0]; const m = t.match(/\s[–-]\s([^–-]+)$/); return m ? m[1].trim() : null }
+export const pointName = (e: Experiment, task?: Task) => { const t = (task?.signal.headline || "").split(" — ")[0]; const m = t.match(/\s[–-]\s([^–-]+)$/); return m ? m[1].trim() : null }
 
-function Reliability({ u }: { u: Unit }) {
+export function Reliability({ u }: { u: Unit }) {
   if (u.kind === "validatie") return <span className="subtle">n.v.t. (controle)</span>
   const failed = [...new Set(u.members.flatMap(m => (m.suitability?.checks || []).filter(c => c.state === "fout").map(c => c.label)))]
   const s = u.members[0].suitability
@@ -444,7 +444,7 @@ export default function ExperimentsView() {
 function FragmentRow({ children }: { children: React.ReactNode }) { return <>{children}</> }
 
 // Details van één experiment: wat, waarom, waar, wanneer; tijdlijn 7/14/28(/56); resultaat met vervolgadvies
-function ExpDetail({ e, task, openTask }: { e: Experiment; task?: Task; openTask: (k: string) => void }) {
+export function ExpDetail({ e, task, openTask }: { e: Experiment; task?: Task; openTask: (k: string) => void }) {
   return (
     <div className="exp-detail-v2">
       <div className="meta-line" style={{ marginBottom: 6 }}>{task && <KindLabel signal={task.signal} />}{task && <button className="link-btn" onClick={() => openTask(task.key)}>Taak openen</button>}<span className="subtle small"><CalendarClock aria-hidden /> Aangepast op {dateLong(e.changed_at)}</span><CorrectButton e={e} /></div>
