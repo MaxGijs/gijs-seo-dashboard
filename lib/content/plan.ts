@@ -6,6 +6,7 @@
 // En "nog niet" wordt gesplitst: meetdatum niet bereikt, nog niet binnen, niet gemeten, nul, te weinig data.
 
 import type { ContentIdea, Eval } from "./model"
+import { dateLong } from "../format"
 
 export type ContentGoal = "bereik" | "autoriteit" | "seo-groei" | "aanvragen"
 export type Window = "d28" | "d56"
@@ -147,7 +148,7 @@ export function planVerdict(idea: IdeaLite & Pick<ContentIdea, "success_plan">, 
   const med = comps.length ? median(comps) : null
   if (!e) {
     const due = idea.published_at ? dueDate(idea.published_at, key) : null
-    return { label: "Nog te vroeg", tone: "neutral", reasons: [...reasons, ...(extended ? ["Na 28 dagen waren er te weinig vertoningen en bezoekers voor een betrouwbaar oordeel; de meting loopt door tot 56 dagen."] : []), due && due > today ? `Het oordeel volgt rond ${due}.` : "De meting is nog niet binnen; die komt met de nachtelijke meting."] }
+    return { label: "Nog te vroeg", tone: "neutral", reasons: [...reasons, ...(extended ? ["Na 28 dagen waren er te weinig vertoningen en bezoekers voor een betrouwbaar oordeel; de meting loopt door tot 56 dagen."] : []), due && due > today ? `Het oordeel volgt rond ${dateLong(due)}.` : "De meting is nog niet binnen; die komt met de nachtelijke meting."] }
   }
   const v = metricValue(e, p.goal)
   if (v === null || (p.goal === "aanvragen" && e.ga4?.measurement !== "ok")) {

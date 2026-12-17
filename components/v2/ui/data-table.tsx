@@ -2,6 +2,8 @@
 
 // Tabel die nooit zijwaarts scrolt. Elke kolom krijgt een prioriteit:
 //   1 = altijd zichtbaar, 2 = vanaf een middelbreed vlak, 3 = alleen op een breed vlak.
+//   Met phone: "compact" schuift een kolom met prioriteit 1 op een telefoonbreed vlak (< 480px) ook naar
+//   de compacte regel, zodat de eerste kolom daar de volle breedte krijgt.
 // Wat niet past, verschijnt als korte regel onder de eerste kolom (met het kolomlabel ervoor), zodat er
 // niets verloren gaat. De breedte van het vlak telt, niet die van het scherm: in een smal zijpaneel
 // gedraagt de tabel zich dus als op een telefoon (container queries).
@@ -20,12 +22,17 @@ declare module "@tanstack/react-table" {
     align?: "left" | "right"
     label?: string          // naam in de compacte regel als de kolom verborgen is
     className?: string
+    phone?: "compact"
   }
 }
 
 // Letterlijke klassen (Tailwind leest ze uit de bron)
-const SHOW: Record<1 | 2 | 3, string> = { 1: "", 2: "hidden @[760px]:table-cell", 3: "hidden @[1280px]:table-cell" }
-const COMPACT: Record<2 | 3, string> = { 2: "@[760px]:hidden", 3: "@[1280px]:hidden" }
+type Level = "a" | "s" | "m" | "l"
+const SHOW: Record<Level, string> = { a: "", s: "hidden @[480px]:table-cell", m: "hidden @[760px]:table-cell", l: "hidden @[1280px]:table-cell" }
+const COMPACT: Record<Level, string> = { a: "", s: "@[480px]:hidden", m: "@[760px]:hidden", l: "@[1280px]:hidden" }
+const MIN: Record<Level, number> = { a: 0, s: 480, m: 760, l: 1280 }
+const levelOf = (m?: { priority?: 1 | 2 | 3; phone?: "compact" }): Level =>
+  m?.priority === 3 ? "l" : m?.priority === 2 ? "m" : m?.phone === "compact" ? "s" : "a"
 
 export interface DataTableProps<T> {
   data: T[]
@@ -54,16 +61,16 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const visible = cols.filter(c => { const p = c.columnDef.meta?.priority || 1; return p === 1 || (p === 2 && width >= 760) || (p === 3 && width >= 1280) }).length
-  const hiddenCols = cols.filter(c => (c.columnDef.meta?.priority || 1) > 1 && c.columnDef.meta?.label)
+  const visible = cols.filter(c => width >= MIN[levelOf(c.columnDef.meta)]).length
+  const hiddenCols = cols.filter(c => levelOf(c.columnDef.meta) !== "a" && c.columnDef.meta?.label)
 
   const compact = (row: Row<T>) => (
     <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
       {hiddenCols.map(c => {
         const cell = row.getAllCells().find(x => x.column.id === c.id)!
-        const p = (c.columnDef.meta!.priority || 2) as 2 | 3
+        // Lege waarden (data-empty) laten we in de compacte regel weg: "Let op: —" zegt niets
         return (
-          <span key={c.id} className={COMPACT[p]}>
+          <span key={c.id} className={cn(COMPACT[levelOf(c.columnDef.meta)], "[&:has([data-empty])]:hidden")}>
             <span className="text-subtle">{c.columnDef.meta!.label}: </span>{flexRender(c.columnDef.cell, cell.getContext())}
           </span>
         )
@@ -80,7 +87,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
               {hg.headers.map((h, i) => {
                 const m = h.column.columnDef.meta || {}
                 return (
-                  <th key={h.id} scope="col" className={cn("px-4 py-2.5 text-left text-xs font-semibold text-subtle", m.align === "right" && "text-right", SHOW[m.priority || 1], i === 0 && "w-[46%] @[760px]:w-[36%] @[1280px]:w-[30%]", m.className)}>
+                  <th key={h.id} scope="col" className={cn("px-4 py-2.5 text-left text-xs font-semibold text-subtle", m.align === "right" && "text-right", SHOW[levelOf(m)], i === 0 && "@[480px]:w-[46%] @[760px]:w-[36%] @[1280px]:w-[30%]", m.className)}>
                     {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
                   </th>
                 )
@@ -116,7 +123,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
                         </th>
                       )
                     }
-                    return <td key={cell.id} className={cn("px-4 py-3", m.align === "right" && "text-right tabular-nums", SHOW[m.priority || 1], m.className)}>{content}</td>
+                    return <td key={cell.id} className={cn("px-4 py-3", m.align === "right" && "text-right tabular-nums", SHOW[levelOf(m)], m.className)}>{content}</td>
                   })}
                 </tr>
                 {renderDetail && isOpen && (

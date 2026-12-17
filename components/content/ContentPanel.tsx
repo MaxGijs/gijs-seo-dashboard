@@ -839,7 +839,9 @@ function PlanFields({ idea, all, plan, setPlan }: { idea: ContentIdea; all: Cont
 function Cell({ state, children, due }: { state: CellState; children?: React.ReactNode; due?: string | null }) {
   if (state === "ok") return <>{children}</>
   if (state === "nul") return <span title="Gemeten: nul">0</span>
-  return <span className="subtle cell-state" data-state={state}>{state === "nog-niet" && due ? `op ${dateNl(due)}` : CELL_TEXT[state]}</span>
+  // Nog niet gemeten: de datum staat al in de kolomkop, dus per cel alleen een rustig streepje.
+  if (state === "nog-niet" && due) return <span className="subtle cell-state" data-state={state} title={`Meting op ${dateNl(due)}`}><span aria-hidden>–</span><span className="sr-only">meting op {dateNl(due)}</span></span>
+  return <span className="subtle cell-state" data-state={state}>{CELL_TEXT[state]}</span>
 }
 
 // In een smal vlak: kies één meetmoment in plaats van zijwaarts te scrollen (de tabel past dan altijd)

@@ -14,8 +14,8 @@ const TEXT: Record<DotTone, string> = {
 export function StatusDot({ tone = "neutral", children, title, className }: { tone?: DotTone | string; children: React.ReactNode; title?: string; className?: string }) {
   const t = (tone in DOT ? tone : "neutral") as DotTone
   return (
-    <span title={title} className={cn("inline-flex items-baseline gap-2 leading-snug", TEXT[t], className)}>
-      <span aria-hidden className={cn("relative top-[-1px] size-2 shrink-0 self-center rounded-full", DOT[t])} />
+    <span title={title} className={cn("inline-flex items-start gap-2 leading-snug", TEXT[t], className)}>
+      <span aria-hidden className={cn("mt-[calc((1.375em-0.5rem)/2)] size-2 shrink-0 rounded-full", DOT[t])} />
       <span>{children}</span>
     </span>
   )

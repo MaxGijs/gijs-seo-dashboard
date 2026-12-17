@@ -79,7 +79,7 @@ function MoreFilter({ value, onChange, count }: { value: ExpFilter | "alle"; onC
 const Late = ({ children, tone = "amber" }: { children: React.ReactNode; tone?: "amber" | "red" }) => (
   <StatusDot tone={tone === "red" ? "error" : "warning"} className={tone === "red" ? "text-danger" : "text-amber"}>{children}</StatusDot>
 )
-const None = () => <span className="text-subtle">—</span>
+const None = () => <span data-empty className="text-subtle">—</span>
 const SUIT: Record<string, string> = { "Genoeg data": "Te weinig data", "Pagina oud genoeg": "Pagina te jong", "Zoekwoord en doelpagina kloppen": "Doelpagina klopt niet", "Stabiele nulmeting": "Onrustige nulmeting", "Eén herkenbare verandering": "Overlap", "Resultaat is meetbaar": "Niet meetbaar" }
 
 // ── SEO ────────────────────────────────────────────────────────────────────
@@ -164,20 +164,20 @@ function SeoTab() {
           <b className="font-semibold text-heading">{u.title || subjectOf(e, byKey.get(e.advice_key))}</b>
           <span className="text-xs text-subtle">
             {u.members.length > 1 ? `${u.members.length} meetpunten · ` : ps.length > 0 && u.title ? `${ps[0]} · ` : ""}
-            {u.title && qs.length > 1 ? `${qs.length} zoekwoorden · ` : ""}aangepast {dateShort(e.changed_at)}
+            {u.title && qs.length > 1 ? `${qs.length} zoekwoorden · ` : ""}<span className="whitespace-nowrap">aangepast {dateShort(e.changed_at)}</span>
           </span>
         </span>
       )
     } },
-    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <StatusDot tone={st.tone}>{st.label}</StatusDot> } },
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <StatusDot tone={st.tone}>{st.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[170px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
-      if (sig) { const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null; return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="text-subtle"> · dag {f.lastDay}</span>}</span> }
+      if (sig) { const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null; return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="whitespace-nowrap text-subtle"> · dag {f.lastDay}</span>}</span> }
       return o ? <span>{OUTCOME_META[o]?.label || "Afgerond"}</span> : <span className="text-subtle">nog geen meting</span>
     } },
     { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: u } }) => {
       const n = unitNext(u)
-      return n ? <span className="tabular-nums">{dateShort(n.date)} <span className="text-subtle">· dag {n.days}</span></span> : <span className="text-subtle">{unitOutcome(u) ? "afgerond" : "—"}</span>
+      return n ? <span className="whitespace-nowrap tabular-nums">{dateShort(n.date)} <span className="text-subtle">· dag {n.days}</span></span> : <span className="text-subtle">{unitOutcome(u) ? "afgerond" : "—"}</span>
     } },
     { id: "letop", header: "Let op", meta: { priority: 2, label: "Let op" }, cell: ({ row: { original: u } }) => {
       const f = facts.get(u.id)!
@@ -263,17 +263,17 @@ function ContentTab() {
     { id: "titel", header: "Content", cell: ({ row: { original: i } }) => (
       <span className="flex flex-col gap-0.5">
         <b className="font-semibold text-heading">{i.title}</b>
-        <span className="text-xs text-subtle">{contentTypeLabel(i)} · {i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span>
+        <span className="text-xs text-subtle">{contentTypeLabel(i)} · <span className="whitespace-nowrap">{i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span></span>
       </span>
     ) },
-    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="text-subtle">nog geen meting</span>
     } },
     { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
-      return f.next ? <span className="tabular-nums">{dateShort(f.next.date)} <span className="text-subtle">· dag {f.next.days}</span></span> : <span className="text-subtle">afgerond</span>
+      return f.next ? <span className="whitespace-nowrap tabular-nums">{dateShort(f.next.date)} <span className="text-subtle">· dag {f.next.days}</span></span> : <span className="text-subtle">afgerond</span>
     } },
     { id: "letop", header: "Let op", meta: { priority: 2, label: "Let op" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return f.warning ? <Late tone={f.late || f.flags.has("actie") ? "red" : "amber"}>{f.warning}</Late> : <None /> } },
     { id: "doel", header: "Doel", meta: { priority: 3, label: "Doel" }, cell: ({ row: { original: i } }) => facts.get(i.id)!.goal },
