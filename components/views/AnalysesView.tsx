@@ -170,7 +170,7 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
               : <>
                   <DailyChart rows={months.map(m => ({ keys: [m.key], clicks: m.clicks, impressions: m.impressions, ctr: 0, position: 0 }))} kind={chart} unit="maand"
                     label={k => monthLabel(months.find(m => m.key === k)!)} tick={k => monthTick(k)} />
-                  <p className="field-hint" style={{ marginBottom: 0 }}>Laatste {months.length} volledige en lopende maanden uit Search Console (los van de gekozen periode). {months.at(-1)?.partial ? "De laatste maand loopt nog en is dus niet compleet." : ""}</p>
+                  <p className="field-hint" style={{ marginBottom: 0 }}>Laatste {months.length} maanden uit Search Console, los van de gekozen periode.{months.at(-1)?.partial ? ` ${monthLabel({ ...months.at(-1)!, partial: false }).replace(/ \d{4}$/, "").replace(/^./, c => c.toUpperCase())} loopt nog en is dus niet compleet.` : ""}</p>
                 </>
           ) : loading ? <Skeleton height={150} /> : <DailyChart rows={data?.overview || []} kind={chart} />}
         </div>
@@ -210,7 +210,7 @@ function DailyChart({ rows, kind, unit = "dag", label = dateShort, tick }: { row
         </div>
       )}
       {h && hover !== null && (
-        <div className="chart-tip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%`, top: `${kind === "line" ? py(h.clicks) - 10 : 150 - Math.max((h.clicks / max) * 150, 3) - 8}px` }}>
+        <div className="chart-tip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%`, transform: `translate(${(hover + 0.5) / rows.length < 0.12 ? "-12%" : (hover + 0.5) / rows.length > 0.88 ? "-88%" : "-50%"}, -100%)`, top: `${kind === "line" ? py(h.clicks) - 10 : 150 - Math.max((h.clicks / max) * 150, 3) - 8}px` }}>
           {label(h.keys[0])}<span>{num(h.clicks)} clicks · {num(h.impressions)} vertoningen</span>
         </div>
       )}
