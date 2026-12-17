@@ -2008,8 +2008,9 @@ tr.is-picked td { background: var(--accent-050); }
    tabellen). Afbreken mag; de stip blijft bij de eerste regel. Speciale labels (afgewezen, nieuw) blijven. */
 table .badge[class*="tone-"]:not(.badge-rejected):not(.badge-new) {
   background: none; border: 0; padding: 0; height: auto; border-radius: 0; color: var(--text);
-  font-weight: 500; white-space: normal; text-align: left; line-height: 1.35; align-items: flex-start; gap: 8px;
+  font-weight: 500; white-space: nowrap; text-align: left; line-height: 1.35; align-items: flex-start; gap: 8px;
 }
+.v2 table .badge[class*="tone-"] { white-space: normal; }
 table .badge[class*="tone-"]:not(.badge-rejected):not(.badge-new)::before {
   content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: calc((1.35em - 8px) / 2); background: var(--grey-400);
 }
