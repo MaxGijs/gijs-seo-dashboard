@@ -2056,3 +2056,6 @@ table .badge[class*="tone-"] svg { display: none; }
 .chart-hit { position: absolute; inset: 0; display: flex; }
 .chart-hit > div { flex: 1; }
 .chart-dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-600); border: 2px solid var(--white); transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 1px var(--accent-600); }
+.chart-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.chart-ticks { display: flex; gap: 3px; margin-top: 6px; }
+.chart-ticks span { flex: 1; min-width: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-subtle); white-space: nowrap; }

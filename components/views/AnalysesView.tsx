@@ -6,6 +6,7 @@ import PageAuditView from "./PageAuditView"
 import { ArrowDown, ArrowUp, BarChart3, ChevronRight, ChevronsUpDown, FileText, Hash, LineChart, SearchX } from "lucide-react"
 import { useWorkspace, type AnalyticsData } from "@/lib/workspace"
 import type { GscRow } from "@/lib/types"
+import { monthLabel, monthTick, perMonth, type MonthRow } from "@/lib/months"
 import { toPath } from "@/lib/signals"
 import { dateShort, normalize, num, pct, pos, signedPct } from "@/lib/format"
 import { Alert, EmptyState, PageHeader, posClass, Skeleton, type StatusTone } from "@/components/ui"
@@ -55,10 +56,23 @@ export default function AnalysesView() {
 }
 
 function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
+  const { getAnalytics, openSubject, loading: wsLoading, authError } = useWorkspace()
   const [chart, setChart] = useState<"bar" | "line">("bar")
   useEffect(() => { try { const t = window.localStorage.getItem("gijs.analyses.charttype"); if (t === "bar" || t === "line") setChart(t) } catch { /* */ } }, [])
   const chooseChart = (k: "bar" | "line") => { setChart(k); try { window.localStorage.setItem("gijs.analyses.charttype", k) } catch { /* */ } }
-  const { getAnalytics, openSubject, loading: wsLoading, authError } = useWorkspace()
+  // Per dag (volgt de gekozen periode) of per maand (laatste 16 maanden, los opgehaald)
+  const [grain, setGrain] = useState<"day" | "month">("day")
+  const [months, setMonths] = useState<MonthRow[] | null>(null)
+  const [monthErr, setMonthErr] = useState<string | null>(null)
+  useEffect(() => { try { if (window.localStorage.getItem("gijs.analyses.grain") === "month") setGrain("month") } catch { /* */ } }, [])
+  const chooseGrain = (g: "day" | "month") => { setGrain(g); try { window.localStorage.setItem("gijs.analyses.grain", g) } catch { /* */ } }
+  useEffect(() => {
+    if (grain !== "month" || months || wsLoading || authError) return
+    let stop = false
+    fetch("/api/gsc?type=overview&days=480", { cache: "no-store" }).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`); return j })
+      .then(j => { if (!stop) setMonths(perMonth(j.rows || [])) }).catch(e => { if (!stop) setMonthErr(e?.message || "Ophalen mislukt") })
+    return () => { stop = true }
+  }, [grain, months, wsLoading, authError])
   const [period, setPeriod] = useState(28)
   const [data, setData] = useState<AnalyticsData | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "error">("loading")
@@ -137,14 +151,28 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
 
       <section className="card" style={{ marginBottom: 20 }} aria-labelledby="chart-title">
         <div className="card-head">
-          <h2 className="card-title" id="chart-title"><LineChart aria-hidden />Clicks per dag</h2>
+          <h2 className="card-title" id="chart-title"><LineChart aria-hidden />{grain === "month" ? "Clicks per maand" : "Clicks per dag"}</h2>
+          <div className="chart-controls">
+          <div className="seg" role="group" aria-label="Per dag of per maand">
+            <button type="button" className={grain === "day" ? "is-active" : ""} aria-pressed={grain === "day"} onClick={() => chooseGrain("day")}>Per dag</button>
+            <button type="button" className={grain === "month" ? "is-active" : ""} aria-pressed={grain === "month"} onClick={() => chooseGrain("month")}>Per maand</button>
+          </div>
           <div className="seg" role="group" aria-label="Soort grafiek">
             <button type="button" className={chart === "bar" ? "is-active" : ""} aria-pressed={chart === "bar"} onClick={() => chooseChart("bar")}><BarChart3 aria-hidden />Staaf</button>
             <button type="button" className={chart === "line" ? "is-active" : ""} aria-pressed={chart === "line"} onClick={() => chooseChart("line")}><LineChart aria-hidden />Lijn</button>
           </div>
+          </div>
         </div>
         <div className="card-body">
-          {loading ? <Skeleton height={150} /> : <DailyChart rows={data?.overview || []} kind={chart} />}
+          {grain === "month" ? (
+            monthErr ? <Alert tone="error" title="Maanden konden niet worden geladen">{monthErr}</Alert>
+              : !months ? <Skeleton height={150} />
+              : <>
+                  <DailyChart rows={months.map(m => ({ keys: [m.key], clicks: m.clicks, impressions: m.impressions, ctr: 0, position: 0 }))} kind={chart} unit="maand"
+                    label={k => monthLabel(months.find(m => m.key === k)!)} tick={k => monthTick(k)} />
+                  <p className="field-hint" style={{ marginBottom: 0 }}>Laatste {months.length} volledige en lopende maanden uit Search Console (los van de gekozen periode). {months.at(-1)?.partial ? "De laatste maand loopt nog en is dus niet compleet." : ""}</p>
+                </>
+          ) : loading ? <Skeleton height={150} /> : <DailyChart rows={data?.overview || []} kind={chart} />}
         </div>
       </section>
 
@@ -153,9 +181,9 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
   )
 }
 
-// Clicks per dag als staven of als lijn (keuze wordt onthouden). Bij de lijn ligt elk punt midden in de
-// kolom van die dag, zodat de tooltip op dezelfde plek staat als bij de staven.
-function DailyChart({ rows, kind }: { rows: GscRow[]; kind: "bar" | "line" }) {
+// Clicks per dag of per maand, als staven of als lijn (keuze wordt onthouden). Bij de lijn ligt elk punt
+// midden in de kolom van die dag of maand, zodat de tooltip op dezelfde plek staat als bij de staven.
+function DailyChart({ rows, kind, unit = "dag", label = dateShort, tick }: { rows: GscRow[]; kind: "bar" | "line"; unit?: "dag" | "maand"; label?: (key: string) => string; tick?: (key: string) => string }) {
   const [hover, setHover] = useState<number | null>(null)
   if (!rows.length) return <EmptyState compact icon={<LineChart />} title="Geen gegevens in deze periode" />
   const max = Math.max(...rows.map(r => r.clicks), 1)
@@ -165,7 +193,7 @@ function DailyChart({ rows, kind }: { rows: GscRow[]; kind: "bar" | "line" }) {
   return (
     <div className="chart" onMouseLeave={() => setHover(null)}>
       {kind === "line" ? (
-        <div className="chart-line" role="img" aria-label={`Clicks per dag als lijn, ${rows.length} dagen, maximaal ${max} op één dag`}>
+        <div className="chart-line" role="img" aria-label={`Clicks per ${unit} als lijn, ${rows.length} ${unit === "dag" ? "dagen" : "maanden"}, maximaal ${max} in één ${unit}`}>
           <svg viewBox="0 0 1000 150" preserveAspectRatio="none" width="100%" height="150" aria-hidden>
             <line x1="0" x2="1000" y1="149" y2="149" stroke="var(--grey-100)" vectorEffect="non-scaling-stroke" />
             <path d={rows.map((r, i) => `${i ? "L" : "M"}${px(i).toFixed(1)},${py(r.clicks).toFixed(1)}`).join(" ")} fill="none" stroke="var(--accent-600)" strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
@@ -175,7 +203,7 @@ function DailyChart({ rows, kind }: { rows: GscRow[]; kind: "bar" | "line" }) {
           <div className="chart-hit">{rows.map((r, i) => <div key={r.keys[0]} onMouseEnter={() => setHover(i)} />)}</div>
         </div>
       ) : (
-        <div className="chart-bars" role="img" aria-label={`Clicks per dag, ${rows.length} dagen, maximaal ${max} op één dag`}>
+        <div className="chart-bars" role="img" aria-label={`Clicks per ${unit}, ${rows.length} ${unit === "dag" ? "dagen" : "maanden"}, maximaal ${max} in één ${unit}`}>
           {rows.map((r, i) => (
             <div key={r.keys[0]} className={`chart-bar${hover === i ? " is-hover" : ""}`} style={{ height: `${Math.max((r.clicks / max) * 100, 2)}%` }} onMouseEnter={() => setHover(i)} />
           ))}
@@ -183,10 +211,12 @@ function DailyChart({ rows, kind }: { rows: GscRow[]; kind: "bar" | "line" }) {
       )}
       {h && hover !== null && (
         <div className="chart-tip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%`, top: `${kind === "line" ? py(h.clicks) - 10 : 150 - Math.max((h.clicks / max) * 150, 3) - 8}px` }}>
-          {dateShort(h.keys[0])}<span>{num(h.clicks)} clicks · {num(h.impressions)} vertoningen</span>
+          {label(h.keys[0])}<span>{num(h.clicks)} clicks · {num(h.impressions)} vertoningen</span>
         </div>
       )}
-      <div className="chart-axis"><span>{dateShort(rows[0].keys[0])}</span><span>{dateShort(rows[rows.length - 1].keys[0])}</span></div>
+      {tick
+        ? <div className="chart-ticks">{rows.map(r => <span key={r.keys[0]}>{tick(r.keys[0])}</span>)}</div>
+        : <div className="chart-axis"><span>{label(rows[0].keys[0])}</span><span>{label(rows[rows.length - 1].keys[0])}</span></div>}
     </div>
   )
 }
