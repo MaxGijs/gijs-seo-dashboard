@@ -170,13 +170,13 @@ function SeoTab() {
         </span>
       )
     } },
-    { id: "status", header: "Status", cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <Badge tone={st.tone} dot>{st.label}</Badge> } },
-    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: u } }) => {
+    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <Badge tone={st.tone} dot>{st.label}</Badge> } },
+    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[170px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
       if (sig) { const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null; return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="text-subtle"> · dag {f.lastDay}</span>}</span> }
       return o ? <span>{OUTCOME_META[o]?.label || "Afgerond"}</span> : <span className="text-subtle">nog geen meting</span>
     } },
-    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting" }, cell: ({ row: { original: u } }) => {
+    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: u } }) => {
       const n = unitNext(u)
       return n ? <span className="tabular-nums">{dateShort(n.date)} <span className="text-subtle">· dag {n.days}</span></span> : <span className="text-subtle">{unitOutcome(u) ? "afgerond" : "—"}</span>
     } },
@@ -267,12 +267,12 @@ function ContentTab() {
         <span className="text-xs text-subtle">{contentTypeLabel(i)} · {i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span>
       </span>
     ) },
-    { id: "status", header: "Status", cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <Badge tone={f.status.tone} dot>{f.status.label}</Badge> } },
+    { id: "status", header: "Status", meta: { className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <Badge tone={f.status.tone} dot>{f.status.label}</Badge> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="text-subtle">nog geen meting</span>
     } },
-    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting" }, cell: ({ row: { original: i } }) => {
+    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.next ? <span className="tabular-nums">{dateShort(f.next.date)} <span className="text-subtle">· dag {f.next.days}</span></span> : <span className="text-subtle">afgerond</span>
     } },

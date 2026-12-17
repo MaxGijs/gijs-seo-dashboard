@@ -43,10 +43,22 @@ export interface DataTableProps<T> {
 export function DataTable<T>({ data, columns, getRowId, label, renderDetail, open, onToggle, rowClassName, rowMarker, className }: DataTableProps<T>) {
   const table = useReactTable({ data, columns, getRowId: r => getRowId(r), getCoreRowModel: getCoreRowModel() })
   const cols = table.getAllLeafColumns()
+  // Breedte van het vlak: bepaalt hoeveel kolommen er zichtbaar zijn (voor de colspan van de details;
+  // een te grote colspan maakt in een vaste tabelindeling ruimte voor verborgen kolommen)
+  const box = React.useRef<HTMLDivElement>(null)
+  const [width, setWidth] = React.useState(0)
+  React.useEffect(() => {
+    const el = box.current
+    if (!el || typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const visible = cols.filter(c => { const p = c.columnDef.meta?.priority || 1; return p === 1 || (p === 2 && width >= 760) || (p === 3 && width >= 1280) }).length
   const hiddenCols = cols.filter(c => (c.columnDef.meta?.priority || 1) > 1 && c.columnDef.meta?.label)
 
   const compact = (row: Row<T>) => (
-    <div className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
+    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
       {hiddenCols.map(c => {
         const cell = row.getAllCells().find(x => x.column.id === c.id)!
         const p = (c.columnDef.meta!.priority || 2) as 2 | 3
@@ -60,7 +72,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
   )
 
   return (
-    <div className={cn("@container rounded-panel border border-line bg-card", className)}>
+    <div ref={box} className={cn("@container rounded-panel border border-line bg-card", className)}>
       <table className="w-full table-fixed border-collapse text-[13px]" aria-label={label}>
         <thead>
           {table.getHeaderGroups().map(hg => (
@@ -109,7 +121,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
                 </tr>
                 {renderDetail && isOpen && (
                   <tr id={`dt-${id}`} className="border-b border-line-soft last:border-0">
-                    <td colSpan={cols.length} className="bg-canvas/40 px-4 pt-1 pb-5 @[760px]:px-10">{renderDetail(row.original)}</td>
+                    <td colSpan={visible || 1} className="bg-canvas/40 px-4 pt-1 pb-5 @[760px]:px-10">{renderDetail(row.original)}</td>
                   </tr>
                 )}
               </React.Fragment>
