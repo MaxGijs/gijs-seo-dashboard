@@ -248,7 +248,7 @@ function SeoTab() {
         search={
           <label className="relative min-w-0 flex-1">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Zoek op plaats, pagina of zoekwoord" aria-label="Zoek in metingen op plaats, pagina of zoekwoord" className={cn(control, "w-full pl-9")} />
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Zoek in metingen" aria-label="Zoek in metingen op plaats, pagina of zoekwoord" className={cn(control, "w-full pl-9")} />
           </label>
         }
         filters={<>

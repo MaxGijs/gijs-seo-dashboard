@@ -88,7 +88,7 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
     return (
       <div className="mr">
         {!inRow && <div className="mr-head"><StatusBadges e={e} /></div>}
-        <p className="mr-headline">{last?.summary || (e.result_7d ? "Signaleringsmeting gedaan; de eerste beoordeling volgt na 14 dagen." : "Nog geen meting. Na 7 dagen volgt de signaleringsmeting (crawlcontrole).")}</p>
+        <p className="mr-headline">{last?.summary ? `${inRow && last === e.result_7d ? "Dag 7, crawlcontrole: " : ""}${last.summary}` : (e.result_7d ? "Signaleringsmeting gedaan; de eerste beoordeling volgt na 14 dagen." : "Nog geen meting. Na 7 dagen volgt de signaleringsmeting (crawlcontrole).")}</p>
         {overlap && <p className="mr-overlap">Overlap vastgelegd: uitgevoerd terwijl op dezelfde pagina &ldquo;{overlap.with[0]?.description}&rdquo; werd gemeten.</p>}
       </div>
     )
