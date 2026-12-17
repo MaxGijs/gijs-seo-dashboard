@@ -4,7 +4,7 @@ import { InfoTip } from "@/components/v2/ui/tooltip"
 import CruxTrend from "@/components/dashboard/CruxTrend"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { AlertCircle, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Award, BellRing, BookOpenCheck, CircleHelp, ExternalLink, Eye, FileBarChart, Filter, Gauge, Hourglass, Lightbulb, LineChart, MapPin, Minus, MousePointerClick, Radio, RefreshCw, Swords, Target, TrendingDown, TrendingUp, Users, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Award, BarChart3, BellRing, BookOpenCheck, CircleHelp, ExternalLink, Eye, FileBarChart, Filter, Gauge, Hourglass, Lightbulb, LineChart, MapPin, Minus, MousePointerClick, Radio, RefreshCw, Swords, Target, TrendingDown, TrendingUp, Users, X } from "lucide-react"
 import { useTaskGroups, useWorkspace } from "@/lib/workspace"
 import { useContentIdeas } from "@/lib/content/useContent"
 import { openRefreshes } from "@/lib/content/refresh"
@@ -415,12 +415,17 @@ const SERIES: { key: SeriesKey; label: string; color: string; axis: "left" | "ri
   { key: "impressions", label: "Vertoningen", color: "#7a8fc2", axis: "left", type: "line" },
 ]
 const CHART_KEY = "gijs.dashboard.series"
+const CHART_TYPE_KEY = "gijs.dashboard.charttype"
 
 function TimeChart({ data, loading }: { data: DashboardData | null; loading: boolean }) {
   const [on, setOn] = useState<Record<SeriesKey, boolean>>({ sessions: true, requests: true, clicks: false, impressions: false })
   const [hover, setHover] = useState<number | null>(null)
   useEffect(() => { try { const s = window.localStorage.getItem(CHART_KEY); if (s) setOn(o => ({ ...o, ...JSON.parse(s) })) } catch { /* */ } }, [])
   const toggle = (k: SeriesKey) => setOn(o => { const n = { ...o, [k]: !o[k] }; try { window.localStorage.setItem(CHART_KEY, JSON.stringify(n)) } catch { /* */ } return n })
+  // Lijn of staaf: bij staven staan de gekozen reeksen per dag naast elkaar. Aanvragen zijn altijd staven (eigen schaal rechts).
+  const [kind, setKind] = useState<"line" | "bar">("line")
+  useEffect(() => { try { const t = window.localStorage.getItem(CHART_TYPE_KEY); if (t === "bar" || t === "line") setKind(t) } catch { /* */ } }, [])
+  const chooseKind = (k: "line" | "bar") => { setKind(k); try { window.localStorage.setItem(CHART_TYPE_KEY, k) } catch { /* */ } }
 
   const pts = data?.series || []
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -442,6 +447,12 @@ function TimeChart({ data, loading }: { data: DashboardData | null; loading: boo
   const yL = (v: number) => padT + ih - (v / niceL) * ih
   const yR = (v: number) => padT + ih - (v / niceR) * ih
   const barW = Math.max(2, Math.min(14, (iw / Math.max(pts.length, 1)) * 0.6))
+  // Staafweergave: alle actieve reeksen als groep per dag (met 1px ruimte ertussen)
+  const barSeries = kind === "bar" ? active : active.filter(s => s.type === "bar")
+  const slot = iw / Math.max(pts.length, 1)
+  const groupW = kind === "bar" ? Math.min(slot * 0.8, 14 * barSeries.length) : barW
+  const bw = Math.max(1, groupW / Math.max(barSeries.length, 1))
+  const xBar = (i: number) => (kind === "bar" ? padL + slot * (i + 0.5) : x(i))
   const leftLabels = [0, 0.5, 1].map(f => Math.round(niceL * f))
   const hasRight = active.some(s => s.axis === "right")
   const noLeads = data && data.cards.requests.value === null
@@ -453,9 +464,13 @@ function TimeChart({ data, loading }: { data: DashboardData | null; loading: boo
           <h2 className="card-title" id="chart-title"><LineChart aria-hidden />Prestaties door de tijd</h2>
           <p className="card-sub">Per dag. Aanvragen hebben een eigen schaal rechts, anders lijken ze altijd plat.</p>
         </div>
+        <div className="seg" role="group" aria-label="Soort grafiek">
+          <button type="button" className={kind === "line" ? "is-active" : ""} aria-pressed={kind === "line"} onClick={() => chooseKind("line")}><LineChart aria-hidden />Lijn</button>
+          <button type="button" className={kind === "bar" ? "is-active" : ""} aria-pressed={kind === "bar"} onClick={() => chooseKind("bar")}><BarChart3 aria-hidden />Staaf</button>
+        </div>
       </div>
       <div className="card-body">
-        <div className="dash-series" role="group" aria-label="Lijnen tonen">
+        <div className="dash-series" role="group" aria-label="Reeksen tonen">
           {SERIES.map(s => (
             <label key={s.key} className={`dash-series-item${on[s.key] ? " is-on" : ""}`}>
               <input type="checkbox" checked={on[s.key]} onChange={() => toggle(s.key)} />
@@ -487,19 +502,25 @@ function TimeChart({ data, loading }: { data: DashboardData | null; loading: boo
                   </g>
                 )
               })}
-              {on.requests && pts.map((p, i) => p.requests ? <rect key={p.date} x={x(i) - barW / 2} y={yR(p.requests)} width={barW} height={padT + ih - yR(p.requests)} rx={2} fill="var(--accent-600)" opacity={0.85} /> : null)}
-              {active.filter(s => s.type === "line").map(s => (
+              {barSeries.map((s, j) => pts.map((p, i) => {
+                const v = (p[s.key] as number) || 0
+                if (!v) return null
+                const y = s.axis === "right" ? yR(v) : yL(v)
+                const bx = xBar(i) - groupW / 2 + j * bw
+                return <rect key={`${s.key}${p.date}`} x={bx} y={y} width={Math.max(1, bw - (barSeries.length > 1 && bw > 3 ? 1 : 0))} height={padT + ih - y} rx={bw > 4 ? 2 : 0} fill={s.color} opacity={0.9} />
+              }))}
+              {kind === "line" && active.filter(s => s.type === "line").map(s => (
                 <path key={s.key} d={pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${yL((p[s.key] as number) || 0).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
               ))}
-              {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + ih} stroke="var(--grey-300)" strokeDasharray="3 3" />}
+              {hover !== null && <line x1={xBar(hover)} x2={xBar(hover)} y1={padT} y2={padT + ih} stroke="var(--grey-300)" strokeDasharray="3 3" />}
               {pts.map((p, i) => (
-                <rect key={`h${p.date}`} x={x(i) - iw / Math.max(pts.length, 1) / 2} y={padT} width={iw / Math.max(pts.length, 1)} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} />
+                <rect key={`h${p.date}`} x={xBar(i) - iw / Math.max(pts.length, 1) / 2} y={padT} width={iw / Math.max(pts.length, 1)} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} />
               ))}
               <text x={padL} y={H - 6} className="dash-axis">{dateShort(pts[0].date)}</text>
               <text x={W - padR} y={H - 6} textAnchor="end" className="dash-axis">{dateShort(pts[pts.length - 1].date)}</text>
             </svg>
             {hover !== null && pts[hover] && (
-              <div className="dash-tip" style={{ left: `${(x(hover) / W) * 100}%` }}>
+              <div className="dash-tip" style={{ left: `${(xBar(hover) / W) * 100}%` }}>
                 <b>{dateShort(pts[hover].date)}</b>
                 {SERIES.filter(s => on[s.key]).map(s => <span key={s.key}><i style={{ background: s.color }} />{s.label}: {pts[hover][s.key] === null ? "—" : num(pts[hover][s.key] as number)}</span>)}
               </div>
