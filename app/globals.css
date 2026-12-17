@@ -2059,3 +2059,8 @@ table .badge[class*="tone-"] svg { display: none; }
 .chart-controls { display: flex; gap: 8px; flex-wrap: wrap; }
 .chart-ticks { display: flex; gap: 3px; margin-top: 6px; }
 .chart-ticks span { flex: 1; min-width: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-subtle); white-space: nowrap; }
+
+/* Contentmetingen: verschil met de vorige meting onder de waarde */
+.results-table .step-diff { display: block; font-size: var(--fs-xs); font-weight: 600; line-height: 1.2; margin-top: 2px; white-space: nowrap; }
+.results-table .step-diff.delta-flat { font-weight: 500; }
+.results-table .step-diff-vs { font-weight: 400; color: var(--text-subtle); }

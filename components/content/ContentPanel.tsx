@@ -27,6 +27,7 @@ import { dateShort, num, pct, pos } from "@/lib/format"
 import { useNarrow } from "@/lib/useNarrow"
 import { trend, versusGoal, type Trend, type TrendUnit } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
+import { stepDelta, type DeltaKind } from "@/lib/content/delta"
 import {
   type Angle, type ContentIdea, ANGLE_META, effectiveScore, FEEDBACK_TAGS, FORMATS, IMPACT_META, ORIGIN_META, RELEVANCE_META, RELIABILITY_META,
   REVIEW_ROLES, requiredReviews, serviceLabel, STATUS_META, consistencyIssues, type Basis,
@@ -844,6 +845,13 @@ function Cell({ state, children, due }: { state: CellState; children?: React.Rea
   return <span className="subtle cell-state" data-state={state}>{CELL_TEXT[state]}</span>
 }
 
+// Verschil met de vorige meting, onder de waarde ("+1 t.o.v. dag 7"). Groen = beter, rood = slechter, ±0 grijs.
+function StepDiff({ cur, prev, prevDay, kind = "count" }: { cur: number | null | undefined; prev: number | null | undefined; prevDay: number | null; kind?: DeltaKind }) {
+  const x = prevDay ? stepDelta(cur, prev, kind) : null
+  if (!x) return null
+  return <span className={`step-diff ${x.better === null ? "delta-flat" : x.better ? "delta-up" : "delta-down"}`} title={`Verschil met de meting na ${prevDay} dagen`}>{x.text}<span className="step-diff-vs"> t.o.v. dag {prevDay}</span></span>
+}
+
 // In een smal vlak: kies één meetmoment in plaats van zijwaarts te scrollen (de tabel past dan altijd)
 function MomentPicker<K extends string>({ options, value, onChange }: { options: { key: K; label: string; measured: boolean }[]; value: K; onChange: (k: K) => void }) {
   return (
@@ -865,7 +873,13 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
   const cmp = (p: UpdatePoint) => (b ? compare(b, p) : null)
   const today = new Date().toISOString().slice(0, 10)
   const dueOf = (d: number) => { if (!changedAt) return null; const x = new Date(`${changedAt.slice(0, 10)}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + d + 3); return x.toISOString().slice(0, 10) }
-  const cellFor = (d: number) => (p: UpdatePoint | undefined, f: (p: UpdatePoint) => React.ReactNode) => { const due = dueOf(d); return <td className="num">{p ? f(p) : <Cell state={due && due > today ? "nog-niet" : "niet-binnen"} due={due} />}</td> }
+  // Met get: ook het verschil met de vorige meting onder de waarde
+  const prevPoint = (d: number) => { const i = cols.findIndex(c => c.d === d); for (let j = i - 1; j >= 0; j--) if (cols[j].p) return cols[j]; return null }
+  const cellFor = (d: number) => (p: UpdatePoint | undefined, f: (p: UpdatePoint) => React.ReactNode, get?: (p: UpdatePoint) => number | null | undefined, kind: DeltaKind = "count") => {
+    const due = dueOf(d)
+    const pp = p && get ? prevPoint(d) : null
+    return <td className="num">{p ? f(p) : <Cell state={due && due > today ? "nog-niet" : "niet-binnen"} due={due} />}{p && pp && get && <StepDiff cur={get(p)} prev={get(pp.p!)} prevDay={pp.d} kind={kind} />}</td>
+  }
   // Alleen definitieve aanvragen (lead_created als key event); contactformulieren tellen niet
   const leads = (g: any) => (g && g.measurement === "ok" ? g.requests || 0 : null)
   const T = (t: Trend | null, node: React.ReactNode) => <TrendValue t={t} vs="ervóór">{node}</TrendValue>
@@ -890,15 +904,15 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
           <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{vc.map(c => <PointHead key={c.d} days={c.d} window={c.p?.window} due={c.p ? null : dueOf(c.d)} />)}</tr></thead>
           <tbody>
             <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
-            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>))}</Fragment>)}</tr>
-            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)))}</Fragment>)}</tr>
+            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>), p => p.queries.position || null, "position")}</Fragment>)}</tr>
+            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)), p => cmp(p)!.qImpAfter)}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Google: de hele pagina</th></tr>
-            <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>))}</Fragment>)}</tr>
-            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.impressions, cmp(p)!.impAfter), num(cmp(p)!.impAfter)))}</Fragment>)}</tr>
+            <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>), p => cmp(p)!.clicksAfter, "dec1")}</Fragment>)}</tr>
+            <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.impressions, cmp(p)!.impAfter), num(cmp(p)!.impAfter)), p => cmp(p)!.impAfter)}</Fragment>)}</tr>
             <tr><th scope="row">Hele site t.o.v. ervóór</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.growth ? `${p.growth >= 1 ? "+" : ""}${Math.round((p.growth - 1) * 100)}%` : "—"))}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Bezoekers (GA4, ter informatie)</th></tr>
-            <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? T(trend(b.ga4?.views, Math.round(p.ga4.views * 28 / p.window.days)), num(Math.round(p.ga4.views * 28 / p.window.days))) : "—"))}</Fragment>)}</tr>
-            <tr><th scope="row">Energiescanaanvragen via de pagina <span className="subtle">(lead_created, geteld, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (leads(p.ga4) === null ? "—" : T(trend(leads(b.ga4), leads(p.ga4)), leads(p.ga4))))}</Fragment>)}</tr>
+            <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? T(trend(b.ga4?.views, Math.round(p.ga4.views * 28 / p.window.days)), num(Math.round(p.ga4.views * 28 / p.window.days))) : "—"), p => (p.ga4 ? Math.round(p.ga4.views * 28 / p.window.days) : null))}</Fragment>)}</tr>
+            <tr><th scope="row">Energiescanaanvragen via de pagina <span className="subtle">(lead_created, geteld, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (leads(p.ga4) === null ? "—" : T(trend(leads(b.ga4), leads(p.ga4)), leads(p.ga4))), p => leads(p.ga4))}</Fragment>)}</tr>
           </tbody>
         </table>
       )}
@@ -934,11 +948,18 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
     if (showBefore && k === "d28" && beforeVal !== undefined) return { t: trend(beforeVal, v, unit), vs: "de 28 dagen ervóór" }
     return null
   }
-  const cell = (k: ArticleKey, field: "gsc" | "position" | "ga4" | "ga4-extra" | "requests", get: (x: NonNullable<ContentIdea["evals"]["d7"]>) => number | null | undefined, show: (v: number) => React.ReactNode = v => num(v), cmp?: (k: ArticleKey, v: number) => { t: Trend | null; vs: string } | null) => {
+  // Vorige meting met een waarde voor deze regel (voor het verschil: "nog steeds 2" of "+1")
+  const prevOf = (k: ArticleKey, get: (x: NonNullable<ContentIdea["evals"]["d7"]>) => number | null | undefined) => {
+    const i = keys.indexOf(k)
+    for (let j = i - 1; j >= 0; j--) { const x = ev[keys[j]]; const v = x ? get(x) : null; if (v !== null && v !== undefined) return { v, day: Number(keys[j].slice(1)) } }
+    return null
+  }
+  const cell = (k: ArticleKey, field: "gsc" | "position" | "ga4" | "ga4-extra" | "requests", get: (x: NonNullable<ContentIdea["evals"]["d7"]>) => number | null | undefined, show: (v: number) => React.ReactNode = v => num(v), cmp?: (k: ArticleKey, v: number) => { t: Trend | null; vs: string } | null, kind: DeltaKind | null = "count") => {
     const x = ev[k], val = x ? get(x) : null
     const st = cellState(idea, k, field, val)
     const c = val !== null && val !== undefined && cmp ? cmp(k, val) : null
-    return <td className="num"><Cell state={st} due={due(k)}>{val !== null && val !== undefined ? (c ? <TrendValue t={c.t} vs={c.vs}>{show(val)}</TrendValue> : show(val)) : null}</Cell></td>
+    const pr = kind && val !== null && val !== undefined && (st === "ok" || st === "nul") ? prevOf(k, get) : null
+    return <td className="num"><Cell state={st} due={due(k)}>{val !== null && val !== undefined ? (c ? <TrendValue t={c.t} vs={c.vs}>{show(val)}</TrendValue> : show(val)) : null}</Cell>{pr && <StepDiff cur={val} prev={pr.v} prevDay={pr.day} kind={kind!} />}</td>
   }
   const anyMeasurementIssue = keys.some(k => g(k) && g(k)!.measurement !== "ok")
   // GA4 telt het scroll-event per keer; zonder grens kan dat boven 100% uitkomen (bijv. 2 scrolls bij 1 bezoek)
@@ -975,20 +996,20 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         <tbody>
           <tr className="rt-group"><th colSpan={keys.length + (showBefore ? 2 : 1)}>Bezoekers (GA4)</th></tr>
           <tr><th scope="row">Bekeken</th>{showBefore && <td className="num">{num(before!.views)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.views, v => <b>{num(v)}</b>, (k, v) => judge(k, "views", v, "aantal", before?.views))}</Fragment>)}</tr>
-          <tr><th scope="row">Gem. tijd actief op de pagina</th>{showBefore && <td className="num">{dur(before!.engagementSec)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.engagementSec, v => dur(v), (k, v) => judge(k, "engagementSec", v, "aantal", before?.engagementSec))}</Fragment>)}</tr>
+          <tr><th scope="row">Gem. tijd actief op de pagina</th>{showBefore && <td className="num">{dur(before!.engagementSec)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.engagementSec, v => dur(v), (k, v) => judge(k, "engagementSec", v, "aantal", before?.engagementSec), "sec")}</Fragment>)}</tr>
           <tr><th scope="row">Binnengekomen via dit artikel</th>{showBefore && <td className="num">{num(before!.landingSessions)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4", x => x.ga4?.landingSessions, undefined, (k, v) => judge(k, "landingSessions", v, "aantal", before?.landingSessions))}</Fragment>)}</tr>
-          <tr><th scope="row">Leest tot onderaan</th>{showBefore && <td className="num">{pctOf(before!.scrolled, before!.views)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.scrolled, v => pctOf(v, ev[k]!.ga4!.views))}</Fragment>)}</tr>
+          <tr><th scope="row">Leest tot onderaan</th>{showBefore && <td className="num">{pctOf(before!.scrolled, before!.views)}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.scrolled, v => pctOf(v, ev[k]!.ga4!.views), undefined, null)}</Fragment>)}</tr>
           <tr><th scope="row">Klikt op de knop naar de energiescan</th>{showBefore && <td className="num">{before!.ctaClicks ?? "—"}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.ctaClicks, undefined, (k, v) => judge(k, "ctaClicks", v, "aantal", before?.ctaClicks))}</Fragment>)}</tr>
           <tr><th scope="row">{keys.some(k => ev[k]?.ga4 && ev[k]!.ga4!.measurement !== "ok") ? "Mogelijke aanvragen (voorlopig)" : "Energiescanaanvragen"}</th>{showBefore && <td className="num">{before!.requests ?? "—"}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "requests", x => x.ga4?.requests, v => <b>{num(v)}</b>, (k, v) => (g(k)?.measurement === "ok" ? judge(k, "requests", v, "aantal", before?.requests) : null))}</Fragment>)}</tr>
           <tr><th scope="row">Contactformulier (geen aanvraag)</th>{showBefore && <td className="num">{before!.contacts ?? "—"}</td>}{vk.map(k => <Fragment key={k}>{cell(k, "ga4-extra", x => x.ga4?.contacts)}</Fragment>)}</tr>
           <tr className="rt-group"><th colSpan={keys.length + (showBefore ? 2 : 1)}>Google (Search Console)</th></tr>
           <tr><th scope="row">Klikken</th>{showBefore && <td />}{vk.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.clicks, undefined, (k, v) => judge(k, "clicks", v))}</Fragment>)}</tr>
           <tr><th scope="row">Vertoningen</th>{showBefore && <td />}{vk.map(k => <Fragment key={k}>{cell(k, "gsc", x => x.impressions, undefined, (k, v) => judge(k, "impressions", v))}</Fragment>)}</tr>
-          <tr><th scope="row">Gem. positie</th>{showBefore && <td />}{vk.map(k => <Fragment key={k}>{cell(k, "position", x => x.position, v => pos(v))}</Fragment>)}</tr>
+          <tr><th scope="row">Gem. positie</th>{showBefore && <td />}{vk.map(k => <Fragment key={k}>{cell(k, "position", x => x.position, v => pos(v), undefined, "position")}</Fragment>)}</tr>
         </tbody>
       </table>
       </div>
-      <details className="results-help"><summary><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Uitleg bij deze cijfers</summary><p className="field-hint">Telt vanaf de publicatiedatum. Aanvragen = bezoeken die via dit artikel binnenkwamen en daarna een energiescan aanvroegen (alleen het event lead_created, één per sessie). Contactformulieren tellen niet als aanvraag. "Op [datum]": de meetdatum is nog niet bereikt. De meting na 7 dagen gebeurt precies een week na publicatie met voorlopige cijfers; die na 14, 28 en 56 dagen zodra Search Console de definitieve cijfers heeft (ongeveer 3 dagen later). "Nog niet binnen": de datum is voorbij maar de nachtelijke meting heeft het nog niet opgehaald. "Niet gemeten": de meetmethode ontbreekt of werkt niet. Bij de energiescanknop en lezen tot onderaan betekent dat: Google Analytics heeft de afgelopen 90 dagen op dit soort pagina's (zoals alle /kennis/-pagina's) geen enkel klik- of scroll-event ontvangen, dus er wordt nog niets gestuurd (zie de controletaak "Meten per artikel aanvullen via Google Tag Manager"). "0" is echt nul: de meting werkt, maar niemand klikte. "Te weinig data": te weinig vertoningen voor een betrouwbare positie.{anyMeasurementIssue ? " Let op: mogelijke aanvragen — meting wordt gecontroleerd (lead_created is nog niet definitief, zie de controletaak). Dit aantal is voorlopig en telt niet mee in het oordeel, voorspellingen of geleerde lessen." : ""}{keys.some(k => ev[k]?.ga4Error) ? ` GA4 kon niet worden gelezen: ${keys.map(k => ev[k]?.ga4Error).find(Boolean)}` : ""}</p></details>
+      <details className="results-help"><summary><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Uitleg bij deze cijfers</summary><p className="field-hint">Telt vanaf de publicatiedatum. Onder elke waarde staat het verschil met de vorige meting, bijvoorbeeld &ldquo;+1 t.o.v. dag 7&rdquo;: dat is wat er sinds die meting bij kwam; &ldquo;±0&rdquo; betekent gelijk gebleven. Aanvragen = bezoeken die via dit artikel binnenkwamen en daarna een energiescan aanvroegen (alleen het event lead_created, één per sessie). Contactformulieren tellen niet als aanvraag. "Op [datum]": de meetdatum is nog niet bereikt. De meting na 7 dagen gebeurt precies een week na publicatie met voorlopige cijfers; die na 14, 28 en 56 dagen zodra Search Console de definitieve cijfers heeft (ongeveer 3 dagen later). "Nog niet binnen": de datum is voorbij maar de nachtelijke meting heeft het nog niet opgehaald. "Niet gemeten": de meetmethode ontbreekt of werkt niet. Bij de energiescanknop en lezen tot onderaan betekent dat: Google Analytics heeft de afgelopen 90 dagen op dit soort pagina's (zoals alle /kennis/-pagina's) geen enkel klik- of scroll-event ontvangen, dus er wordt nog niets gestuurd (zie de controletaak "Meten per artikel aanvullen via Google Tag Manager"). "0" is echt nul: de meting werkt, maar niemand klikte. "Te weinig data": te weinig vertoningen voor een betrouwbare positie.{anyMeasurementIssue ? " Let op: mogelijke aanvragen — meting wordt gecontroleerd (lead_created is nog niet definitief, zie de controletaak). Dit aantal is voorlopig en telt niet mee in het oordeel, voorspellingen of geleerde lessen." : ""}{keys.some(k => ev[k]?.ga4Error) ? ` GA4 kon niet worden gelezen: ${keys.map(k => ev[k]?.ga4Error).find(Boolean)}` : ""}</p></details>
     </>
   )
 }
