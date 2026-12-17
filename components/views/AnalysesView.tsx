@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import PageAuditView from "./PageAuditView"
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, FileText, Hash, LineChart, SearchX } from "lucide-react"
+import { ArrowDown, ArrowUp, BarChart3, ChevronRight, ChevronsUpDown, FileText, Hash, LineChart, SearchX } from "lucide-react"
 import { useWorkspace, type AnalyticsData } from "@/lib/workspace"
 import type { GscRow } from "@/lib/types"
 import { toPath } from "@/lib/signals"
@@ -55,6 +55,9 @@ export default function AnalysesView() {
 }
 
 function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
+  const [chart, setChart] = useState<"bar" | "line">("bar")
+  useEffect(() => { try { const t = window.localStorage.getItem("gijs.analyses.charttype"); if (t === "bar" || t === "line") setChart(t) } catch { /* */ } }, [])
+  const chooseChart = (k: "bar" | "line") => { setChart(k); try { window.localStorage.setItem("gijs.analyses.charttype", k) } catch { /* */ } }
   const { getAnalytics, openSubject, loading: wsLoading, authError } = useWorkspace()
   const [period, setPeriod] = useState(28)
   const [data, setData] = useState<AnalyticsData | null>(null)
@@ -135,9 +138,13 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
       <section className="card" style={{ marginBottom: 20 }} aria-labelledby="chart-title">
         <div className="card-head">
           <h2 className="card-title" id="chart-title"><LineChart aria-hidden />Clicks per dag</h2>
+          <div className="seg" role="group" aria-label="Soort grafiek">
+            <button type="button" className={chart === "bar" ? "is-active" : ""} aria-pressed={chart === "bar"} onClick={() => chooseChart("bar")}><BarChart3 aria-hidden />Staaf</button>
+            <button type="button" className={chart === "line" ? "is-active" : ""} aria-pressed={chart === "line"} onClick={() => chooseChart("line")}><LineChart aria-hidden />Lijn</button>
+          </div>
         </div>
         <div className="card-body">
-          {loading ? <Skeleton height={150} /> : <DailyChart rows={data?.overview || []} />}
+          {loading ? <Skeleton height={150} /> : <DailyChart rows={data?.overview || []} kind={chart} />}
         </div>
       </section>
 
@@ -146,20 +153,36 @@ function OverviewAnalyses({ tabs }: { tabs: ReactNode }) {
   )
 }
 
-function DailyChart({ rows }: { rows: GscRow[] }) {
+// Clicks per dag als staven of als lijn (keuze wordt onthouden). Bij de lijn ligt elk punt midden in de
+// kolom van die dag, zodat de tooltip op dezelfde plek staat als bij de staven.
+function DailyChart({ rows, kind }: { rows: GscRow[]; kind: "bar" | "line" }) {
   const [hover, setHover] = useState<number | null>(null)
   if (!rows.length) return <EmptyState compact icon={<LineChart />} title="Geen gegevens in deze periode" />
   const max = Math.max(...rows.map(r => r.clicks), 1)
   const h = hover !== null ? rows[hover] : null
+  const px = (i: number) => ((i + 0.5) / rows.length) * 1000
+  const py = (v: number) => 150 - (v / max) * 146 - 2
   return (
     <div className="chart" onMouseLeave={() => setHover(null)}>
-      <div className="chart-bars" role="img" aria-label={`Clicks per dag, ${rows.length} dagen, maximaal ${max} op één dag`}>
-        {rows.map((r, i) => (
-          <div key={r.keys[0]} className={`chart-bar${hover === i ? " is-hover" : ""}`} style={{ height: `${Math.max((r.clicks / max) * 100, 2)}%` }} onMouseEnter={() => setHover(i)} />
-        ))}
-      </div>
+      {kind === "line" ? (
+        <div className="chart-line" role="img" aria-label={`Clicks per dag als lijn, ${rows.length} dagen, maximaal ${max} op één dag`}>
+          <svg viewBox="0 0 1000 150" preserveAspectRatio="none" width="100%" height="150" aria-hidden>
+            <line x1="0" x2="1000" y1="149" y2="149" stroke="var(--grey-100)" vectorEffect="non-scaling-stroke" />
+            <path d={rows.map((r, i) => `${i ? "L" : "M"}${px(i).toFixed(1)},${py(r.clicks).toFixed(1)}`).join(" ")} fill="none" stroke="var(--accent-600)" strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            {hover !== null && <line x1={px(hover)} x2={px(hover)} y1="0" y2="150" stroke="var(--grey-300)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {hover !== null && <span className="chart-dot" style={{ left: `${(px(hover) / 1000) * 100}%`, top: `${py(rows[hover].clicks)}px` }} aria-hidden />}
+          <div className="chart-hit">{rows.map((r, i) => <div key={r.keys[0]} onMouseEnter={() => setHover(i)} />)}</div>
+        </div>
+      ) : (
+        <div className="chart-bars" role="img" aria-label={`Clicks per dag, ${rows.length} dagen, maximaal ${max} op één dag`}>
+          {rows.map((r, i) => (
+            <div key={r.keys[0]} className={`chart-bar${hover === i ? " is-hover" : ""}`} style={{ height: `${Math.max((r.clicks / max) * 100, 2)}%` }} onMouseEnter={() => setHover(i)} />
+          ))}
+        </div>
+      )}
       {h && hover !== null && (
-        <div className="chart-tip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%`, top: `${150 - Math.max((h.clicks / max) * 150, 3) - 8}px` }}>
+        <div className="chart-tip" style={{ left: `${((hover + 0.5) / rows.length) * 100}%`, top: `${kind === "line" ? py(h.clicks) - 10 : 150 - Math.max((h.clicks / max) * 150, 3) - 8}px` }}>
           {dateShort(h.keys[0])}<span>{num(h.clicks)} clicks · {num(h.impressions)} vertoningen</span>
         </div>
       )}

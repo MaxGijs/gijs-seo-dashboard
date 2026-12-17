@@ -2049,3 +2049,10 @@ table .badge[class*="tone-"] svg { display: none; }
 .dash-dev-tab.tone-up > span:last-child::before { background: var(--success); }
 .dash-dev-tab.tone-down > span:last-child::before { background: var(--error); }
 .dash-dev-tab.tone-warn > span:last-child::before { background: var(--warning); }
+
+/* SEO-analyses: clicks per dag als lijn */
+.chart-line { position: relative; height: 150px; }
+.chart-line svg { display: block; overflow: visible; }
+.chart-hit { position: absolute; inset: 0; display: flex; }
+.chart-hit > div { flex: 1; }
+.chart-dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-600); border: 2px solid var(--white); transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 1px var(--accent-600); }
