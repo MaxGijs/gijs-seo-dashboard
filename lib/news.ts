@@ -24,6 +24,7 @@ export interface NewsItem {
   measuredAt: string
   period: string | null          // meetperiode in woorden
   final: boolean                 // eindmeting (oordeel) of tussenmeting
+  notable: boolean               // echte uitslag (eindoordeel, of een duidelijk positief/negatief signaal): alleen die komen in de pop-up
   verdict: { label: string; tone: "success" | "error" | "neutral" | "warning" | "info" }
   headline: string
   analysis: string[]
@@ -34,7 +35,8 @@ export interface NewsItem {
 }
 
 export interface NewsLogEntry { at: string; action: string; title: string; detail: string }
-export interface News { items: NewsItem[]; log: NewsLogEntry[]; unseen: string[] }   // unseen: alle nog niet geziene meetsleutels (voor de groene markering)
+// unseen: alle nog niet geziene meetsleutels; notable: het deel daarvan met een echte uitslag (groene markering)
+export interface News { items: NewsItem[]; log: NewsLogEntry[]; unseen: string[]; notable: string[] }
 export const NEWS_SEEN_EVENT = "gic-news-seen"   // na "gezien": schermen werken hun markering bij
 
 // Hoort een nog niet geziene meting bij dit experiment of deze contentkans?

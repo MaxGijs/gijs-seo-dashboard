@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic"
 export async function GET() {
   const guard = await requireUser()
   if (guard.error) return guard.error
-  if (!supabaseConfigured()) return NextResponse.json({ items: [], log: [], unseen: [] })
+  if (!supabaseConfigured()) return NextResponse.json({ items: [], log: [], unseen: [], notable: [] })
   try {
     return NextResponse.json(await readNews(guard.session!.user!.email!), { headers: { "Cache-Control": "no-store" } })
   } catch (err: any) {
-    return NextResponse.json({ items: [], log: [], unseen: [], error: err.message }, { status: 500 })
+    return NextResponse.json({ items: [], log: [], unseen: [], notable: [], error: err.message }, { status: 500 })
   }
 }
 

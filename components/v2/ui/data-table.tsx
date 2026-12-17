@@ -70,7 +70,7 @@ export function DataTable<T>({ data, columns, getRowId, label, renderDetail, ope
         const cell = row.getAllCells().find(x => x.column.id === c.id)!
         // Lege waarden (data-empty) laten we in de compacte regel weg: "Let op: —" zegt niets
         return (
-          <span key={c.id} className={cn(COMPACT[levelOf(c.columnDef.meta)], "[&:has([data-empty])]:hidden")}>
+          <span key={c.id} className={cn(COMPACT[levelOf(c.columnDef.meta)], "[&:has([data-empty])]:hidden [&:has([data-compact-skip])]:hidden")}>
             <span className="text-subtle">{c.columnDef.meta!.label}: </span>{flexRender(c.columnDef.cell, cell.getContext())}
           </span>
         )

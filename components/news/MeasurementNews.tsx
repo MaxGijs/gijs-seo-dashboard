@@ -1,8 +1,9 @@
 "use client"
 
-// Pop-up "Nieuwe meting binnen": verschijnt zodra er voor deze gebruiker een meting is binnengekomen
-// die hij nog niet zag. Per meting: wat is er gemeten, de analyse, de cijfers (groen beter, rood slechter)
-// en wat het systeem ervan leerde. "Later" laat hem in deze sessie met rust; "Gezien" markeert alles.
+// Pop-up "Nieuwe uitslag": verschijnt alleen bij een echte uitslag (eindoordeel of duidelijk positief/
+// negatief signaal) die de gebruiker nog niet zag; tussenmetingen zonder oordeel staan alleen in de tabel.
+// Eerst één overzicht van alle uitslagen, daarna per uitslag de analyse, de cijfers (groen beter, rood
+// slechter) en wat het systeem ervan leerde. "Later" laat hem in deze sessie met rust; "Gezien" markeert alles.
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
@@ -70,6 +71,7 @@ export default function MeasurementNews() {
   const [news, setNews] = useState<News | null>(null)
   const [open, setOpen] = useState(false)
   const [i, setI] = useState(0)
+  const [list, setList] = useState(true)     // eerst het overzicht (bij meer dan één uitslag)
   const [busy, setBusy] = useState(false)
   const head = useRef<HTMLHeadingElement>(null)
 
@@ -83,7 +85,7 @@ export default function MeasurementNews() {
       let later: string[] = []
       try { later = JSON.parse(sessionStorage.getItem(LATER_KEY) || "[]") } catch { /* geen opslag: gewoon tonen */ }
       if (n.items.every(x => later.includes(x.key))) return
-      setNews(n); setI(0); setOpen(true)
+      setNews(n); setI(0); setList(n.items.length > 1); setOpen(true)
     } catch { /* offline: volgende keer */ }
   }, [])
 
@@ -110,48 +112,83 @@ export default function MeasurementNews() {
     head.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") later()
+      if (list) return
       if (e.key === "ArrowRight" && news) setI(x => Math.min(news.items.length - 1, x + 1))
       if (e.key === "ArrowLeft") setI(x => Math.max(0, x - 1))
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [open, later, news])
+  }, [open, later, news, list])
 
   if (!open || !news) return null
   const items = news.items, it = items[i], last = i === items.length - 1
+  const tally = [
+    ["success", "positief of geslaagd"], ["error", "negatief of niet geslaagd"], ["neutral", "zonder duidelijk verschil"],
+  ].map(([tone, word]) => ({ n: items.filter(x => (x.verdict.tone === "info" || x.verdict.tone === "warning" ? "neutral" : x.verdict.tone) === tone).length, word })).filter(x => x.n)
+
+  const LogBlock = () => news.log.length > 0 ? (
+    <section className="news-block" aria-labelledby="news-log">
+      <h4 id="news-log" className="news-h"><BookOpen aria-hidden />Sinds je vorige bezoek bijgeleerd</h4>
+      <ul className="news-list">
+        {news.log.map((l, k) => <li key={k}><span className="subtle">{LOG_ACTION[l.action] || l.action} ({short(l.at)}):</span> <b>{l.title}.</b> {l.detail}</li>)}
+      </ul>
+      <p className="small" style={{ margin: "4px 0 0" }}><Link href="/geleerd" onClick={() => { seen(items); setOpen(false) }}>Alle lessen bekijken, bevestigen of terugdraaien</Link></p>
+    </section>
+  ) : null
 
   return (
     <>
       <div className="panel-overlay" style={{ zIndex: 340 }} onClick={later} aria-hidden />
       <div className="modal modal-wide news-modal" style={{ zIndex: 350 }} role="dialog" aria-modal="true" aria-labelledby="news-title">
         <div className="modal-head">
-          <h2 id="news-title" ref={head} tabIndex={-1}>{items.length === 1 ? "Nieuwe meting binnen" : `${items.length} nieuwe metingen binnen`}</h2>
+          <h2 id="news-title" ref={head} tabIndex={-1}>{items.length === 1 ? "Nieuwe uitslag" : `${items.length} nieuwe uitslagen`}</h2>
           <button className="icon-btn" onClick={later} aria-label="Later bekijken"><X /></button>
         </div>
         <div className="modal-body">
-          <Item it={it} />
-          {last && news.log.length > 0 && (
-            <section className="news-block" aria-labelledby="news-log">
-              <h4 id="news-log" className="news-h"><BookOpen aria-hidden />Sinds je vorige bezoek bijgeleerd</h4>
-              <ul className="news-list">
-                {news.log.map((l, k) => <li key={k}><span className="subtle">{LOG_ACTION[l.action] || l.action} ({short(l.at)}):</span> <b>{l.title}.</b> {l.detail}</li>)}
+          {list ? (
+            <>
+              <p className="news-summary">{tally.map(x => `${x.n} ${x.word}`).join(" · ")}. Kies een uitslag voor de analyse en wat het systeem ervan leerde.</p>
+              <ul className="news-overview">
+                {items.map((x, k) => (
+                  <li key={x.key}>
+                    <button type="button" onClick={() => { setI(k); setList(false) }}>
+                      <span className={`news-dot news-dot-${x.verdict.tone}`} aria-hidden />
+                      <span className="news-ov-text">
+                        <b>{x.title}</b>
+                        <span className="subtle small">{x.kindLabel} · na {x.day} dagen · {x.verdict.label}</span>
+                      </span>
+                      <ChevronRight aria-hidden className="news-ov-chev" />
+                    </button>
+                  </li>
+                ))}
               </ul>
-              <p className="small" style={{ margin: "4px 0 0" }}><Link href="/geleerd" onClick={() => { seen(items); setOpen(false) }}>Alle lessen bekijken, bevestigen of terugdraaien</Link></p>
-            </section>
+              <LogBlock />
+              <div className="news-foot">
+                <button className="btn btn-ghost btn-sm" onClick={later}>Later</button>
+                <span className="news-pager" />
+                <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { await seen(items); setOpen(false) }}>Alles gezien</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Item it={it} />
+              {items.length === 1 && <LogBlock />}
+              <div className="news-foot">
+                {items.length > 1 && <button className="btn btn-ghost btn-sm" onClick={() => setList(true)}><ChevronLeft aria-hidden />Overzicht</button>}
+                <Link className="btn btn-ghost btn-sm" href={it.href} onClick={() => { seen([it]); setOpen(false) }}>Bekijk de meting</Link>
+                <span className="news-pager">
+                  {items.length > 1 && <>
+                    <button className="icon-btn" onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0} aria-label="Vorige uitslag"><ChevronLeft /></button>
+                    <span className="small subtle" aria-live="polite">{i + 1} van {items.length}</span>
+                    <button className="icon-btn" onClick={() => setI(Math.min(items.length - 1, i + 1))} disabled={last} aria-label="Volgende uitslag"><ChevronRight /></button>
+                  </>}
+                </span>
+                {last
+                  ? <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { await seen(items); setOpen(false) }}>{items.length > 1 ? "Alles gezien" : "Gezien"}</button>
+                  : <button className="btn btn-primary btn-sm" onClick={() => setI(i + 1)}>Volgende</button>}
+              </div>
+            </>
           )}
-          <div className="news-foot">
-            <Link className="btn btn-ghost btn-sm" href={it.href} onClick={() => { seen([it]); setOpen(false) }}>Bekijk de meting</Link>
-            <span className="news-pager">
-              {items.length > 1 && <>
-                <button className="icon-btn" onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0} aria-label="Vorige meting"><ChevronLeft /></button>
-                <span className="small subtle" aria-live="polite">{i + 1} van {items.length}</span>
-                <button className="icon-btn" onClick={() => setI(Math.min(items.length - 1, i + 1))} disabled={last} aria-label="Volgende meting"><ChevronRight /></button>
-              </>}
-            </span>
-            {last
-              ? <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => { await seen(items); setOpen(false) }}>{items.length > 1 ? "Alles gezien" : "Gezien"}</button>
-              : <button className="btn btn-primary btn-sm" onClick={() => setI(i + 1)}>Volgende</button>}
-          </div>
         </div>
       </div>
     </>

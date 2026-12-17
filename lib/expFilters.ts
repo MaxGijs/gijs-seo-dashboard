@@ -10,7 +10,7 @@ import { isPageUpdate, nextMilestone, judgeUpdate, OUTCOME_META as UPDATE_OUTCOM
 export type ExpFilter = "actie" | "nieuw" | "lopend" | "onvoldoende" | "afgerond" | "beinvloed"
 export const EXP_FILTERS: { id: ExpFilter; label: string; text: string }[] = [
   { id: "actie", label: "Actie nodig", text: "Negatief signaal, vervolgadvies onderzoeken of opnieuw optimaliseren, of een meting die al dagen te laat is." },
-  { id: "nieuw", label: "Nieuw resultaat", text: "Er is in de afgelopen 7 dagen een meting binnengekomen." },
+  { id: "nieuw", label: "Gemeten deze week", text: "Metingen waarvan in de afgelopen 7 dagen een meting binnenkwam (los van of je ze al bekeken hebt)." },
   { id: "lopend", label: "Lopend", text: "Nog geen eindoordeel." },
   { id: "onvoldoende", label: "Onvoldoende data", text: "Te weinig vertoningen of bezoekers voor een oordeel; de meting is verlengd of gaf geen conclusie." },
   { id: "afgerond", label: "Afgerond", text: "Eindoordeel gegeven." },

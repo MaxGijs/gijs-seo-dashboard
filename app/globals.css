@@ -1975,3 +1975,25 @@ tr.is-picked td { background: var(--accent-050); }
 .results-help[open] summary { margin-bottom: 4px; }
 /* Badges in tabellen van het nieuwe systeem mogen afbreken in plaats van over de volgende kolom te lopen */
 .v2 table .badge { white-space: normal; text-align: left; line-height: 1.35; }
+
+/* Pop-up nieuwe uitslagen: eerst een rustig overzicht */
+.news-summary { margin: 0 0 10px; font-size: var(--fs-sm); color: var(--text-muted, #4b5563); }
+.news-overview { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.news-overview li + li { border-top: 1px solid var(--border-subtle); }
+.news-overview button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; background: none; border: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.news-overview button:hover { background: var(--surface-subtle, #f6f8f7); }
+.news-overview button:focus-visible { outline: 2px solid var(--accent-700); outline-offset: -2px; }
+.news-ov-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.news-ov-text b { font-weight: 600; color: var(--text-heading); }
+.news-ov-chev { width: 16px; height: 16px; color: var(--text-subtle); flex-shrink: 0; }
+.news-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--text-subtle); }
+.news-dot-success { background: var(--success); }
+.news-dot-error { background: var(--error); }
+.news-dot-warning { background: var(--warning); }
+.news-foot .btn svg { width: 16px; height: 16px; }
+
+/* Meetrapport: korte kolomkoppen met een bijschrift; het %-verschil valt weg in een smal vlak */
+.mr { container-type: inline-size; }
+.mr-meta { margin: 0 0 4px; }
+.mr-caption { caption-side: bottom; text-align: left; font-size: var(--fs-xs); color: var(--text-subtle); padding-top: 6px; }
+@container (max-width: 480px) { .mr-pct { display: none; } }

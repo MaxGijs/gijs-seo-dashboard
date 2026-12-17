@@ -67,6 +67,7 @@ export function seoItems(exps: any[], lessons: LessonRow[], since: string): News
         title: e.family_title || e.description || e.advice_key,
         sub: n > 1 ? `${n} pagina's, telt als één experiment` : e.query ? `"${e.query}"` : e.page || null,
         day, measuredAt: r.measuredAt, period: rep?.period || null, final: finalRep, verdict,
+        notable: finalRep || rep?.effect === "positief" || rep?.effect === "negatief",
         headline: rep?.headline || r.summary || `Meting na ${day} dagen binnen.`,
         analysis, figures, next: rep?.next || null, learned,
         href: `/experimenten?q=${encodeURIComponent((e.family_title || e.description || "").slice(0, 60))}`,
@@ -107,6 +108,7 @@ export function contentItems(ideas: any[], lessons: LessonRow[], since: string, 
         out.push({
           key: `update:${i.id}:${d}`, keys: [`update:${i.id}:${d}`], kind: "pagina", kindLabel: "Bijgewerkte pagina", title: i.title, sub: m.page || i.target_page || null,
           day: d, measuredAt: p.measured_at, period: p.window ? `${nl(p.window.start)} t/m ${nl(p.window.end)}` : null, final,
+          notable: final || (!!j?.outcome && ["success", "error"].includes(UPDATE_OUTCOME[j.outcome].tone)),
           verdict: m.outcome ? { label: UPDATE_OUTCOME[m.outcome].label, tone: UPDATE_OUTCOME[m.outcome].tone } : j?.outcome ? { label: `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}`, tone: "info" } : { label: "Tussenmeting", tone: "info" },
           headline: j?.reasons[0] || `Meting na ${d} dagen binnen.`, analysis: (j?.reasons || []).slice(1, 4),
           figures, next: null, learned, href: `/content/${i.id}?van=experimenten`,
@@ -148,6 +150,7 @@ export function contentItems(ideas: any[], lessons: LessonRow[], since: string, 
         key: `content:${i.id}:${d}`, keys: [`content:${i.id}:${d}`], kind: "artikel", kindLabel: "Nieuw artikel", title: i.title,
         sub: plan ? `Doel: ${CONTENT_GOALS[plan.goal as keyof typeof CONTENT_GOALS]?.label || plan.goal}` : null,
         day: d, measuredAt: e.measured_at, period: typeof e.window === "string" ? e.window.replace(/(\d{4}-\d{2}-\d{2})/g, (x: string) => nl(x)).replace("–", "t/m") : null, final,
+        notable: final || v?.tone === "success" || v?.tone === "error",
         verdict: v ? { label: v.label, tone: v.tone } : { label: final ? "Afgerond" : "Tussenmeting", tone: final ? "neutral" : "info" },
         headline: v?.reasons[0] || `${e.ga4 ? `${e.ga4.views} keer bekeken, ` : ""}${e.clicks} klikken en ${e.impressions} vertoningen in Google na ${d} dagen.`,
         analysis: (v?.reasons || []).slice(1, 4), figures, next: null, learned, href: `/content/${i.id}?van=experimenten`,
@@ -176,8 +179,11 @@ export async function readNews(email: string): Promise<News> {
   // Twee soorten "gezien": de pop-up (pop:<sleutel>) en de groene markering bij Experimenten (de sleutel zelf).
   // Na "Gezien" in de pop-up blijft de markering staan tot je de meting openklapt.
   const sorted = all.sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
-  const items = sorted.filter(x => !seenKeys.has(`${POP}${x.key}`) && !seenKeys.has(x.key)).slice(0, 12)
+  // De pop-up toont alleen echte uitslagen; tussenmetingen zonder oordeel ("nog te vroeg") staan alleen
+  // in de tabel, met een rustig labeltje in plaats van een groene rij.
+  const items = sorted.filter(x => x.notable && !seenKeys.has(`${POP}${x.key}`) && !seenKeys.has(x.key)).slice(0, 12)
   const unseen = sorted.flatMap(x => x.keys).filter(k => !seenKeys.has(k))
+  const notable = sorted.filter(x => x.notable).flatMap(x => x.keys).filter(k => !seenKeys.has(k))
   // Wat het systeem sinds de vorige keer leerde (lessenlogboek)
   let log: NewsLogEntry[] = []
   if (items.length) {
@@ -186,7 +192,7 @@ export async function readNews(email: string): Promise<News> {
     const titles = new Map((lessons || []).map(l => [l.key, l.title]))
     log = (rows || []).map(r => ({ at: r.at, action: r.action, title: titles.get(r.lesson_key) || r.lesson_key, detail: r.detail }))
   }
-  return { items, log, unseen }
+  return { items, log, unseen, notable }
 }
 
 const POP = "pop:"

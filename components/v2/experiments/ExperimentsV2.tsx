@@ -7,7 +7,7 @@
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { FlaskConical, Newspaper, Search } from "lucide-react"
+import { FlaskConical, Newspaper, Search, SlidersHorizontal } from "lucide-react"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useWorkspace } from "@/lib/workspace"
 import { useContentIdeas } from "@/lib/content/useContent"
@@ -16,7 +16,7 @@ import type { ContentIdea } from "@/lib/content/model"
 import { ArticleResults } from "@/components/content/ContentPanel"
 import type { Experiment, Task } from "@/lib/types"
 import { dateLong, dateShort, normalize, num, pos } from "@/lib/format"
-import { EmptyState, PageHeader, Skeleton, type StatusTone } from "@/components/ui"
+import { EmptyState, PageHeader, Skeleton } from "@/components/ui"
 import AccuracyCard from "@/components/views/AccuracyCard"
 import { goalOf, KIND_META, nextMeasurement, OUTCOME_META, type ExpKind } from "@/lib/experiment"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
@@ -35,6 +35,7 @@ import { StatStrip, type Stat } from "../ui/stat-strip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { InfoTip } from "../ui/tooltip"
 import { StatusDot } from "../ui/status-dot"
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover"
 
 // ── Gedeeld ────────────────────────────────────────────────────────────────
 
@@ -50,20 +51,50 @@ function Legend() {
   return <p className="mt-2 text-xs text-subtle"><span className="delta-up font-semibold">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down font-semibold">rood</span> = slechter. Kleine verschillen (meetruis) blijven zwart.</p>
 }
 
-function NewNote({ n, what }: { n: number; what: string }) {
-  if (!n) return null
+// Nieuw sinds je laatste bezoek. Groen alleen bij een echte uitslag; tussenmetingen zonder oordeel krijgen
+// een rustig labeltje. Met één klik alles als gezien.
+function NewNote({ results, other, onMarkAll }: { results: number; other: number; onMarkAll: () => void }) {
+  if (!results && !other) return null
+  const parts = [
+    results ? `${results} ${results === 1 ? "nieuwe uitslag" : "nieuwe uitslagen"} (groen)` : "",
+    other ? `${other} ${other === 1 ? "tussenmeting" : "tussenmetingen"} zonder oordeel` : "",
+  ].filter(Boolean)
   return (
-    <p className="flex items-center gap-2 text-[13px] text-ink">
-      <span className="new-measure">Nieuw</span>
-      {n} {what} met een nieuwe uitslag die je nog niet hebt bekeken. Klap de groene rij open om hem te bekijken.
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink">
+      <span>{parts.join(" · ")} sinds je laatste bezoek.</span>
+      <button type="button" className="font-semibold text-accent hover:underline" onClick={onMarkAll}>Alles als gezien markeren</button>
     </p>
   )
 }
 
 const newRow = "bg-accent-soft/70 shadow-[inset_4px_0_0_var(--success)] hover:bg-accent-soft"
+const Marker = ({ result }: { result: boolean }) => (
+  <span className="mb-1">
+    {result ? <span className="new-measure">Nieuwe uitslag</span>
+      : <span className="inline-block rounded-full border border-line px-2 py-px text-[11px] font-semibold text-muted">Nieuwe meting</span>}
+  </span>
+)
 
-function Toolbar({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2">{children}</div>
+// Zoeken blijft altijd zichtbaar; de keuzelijsten staan op een smal vlak achter één knop "Filters".
+function Toolbar({ search, filters, active, info }: { search?: React.ReactNode; filters: React.ReactNode; active: number; info: React.ReactNode }) {
+  return (
+    <div className="@container">
+      <div className="flex items-center gap-2">
+        {search}
+        <div className="hidden items-center gap-2 @[620px]:flex">{filters}</div>
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button" className={cn(control, "inline-flex shrink-0 items-center gap-2 @[620px]:hidden")}>
+              <SlidersHorizontal aria-hidden className="size-4" />Filters
+              {active > 0 && <span className="rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white">{active}</span>}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent><div className="flex flex-col items-stretch gap-3 [&_select]:w-full">{filters}</div></PopoverContent>
+        </Popover>
+        {info}
+      </div>
+    </div>
+  )
 }
 
 function MoreFilter({ value, onChange, count }: { value: ExpFilter | "alle"; onChange: (f: ExpFilter | "alle") => void; count: (f: ExpFilter) => number }) {
@@ -90,7 +121,7 @@ function UnitDetail({ u, task, byKey, openTask, hit }: { u: Unit; task?: Task; b
     return (
       <Tabs defaultValue="uitslag">
         <TabsList><TabsTrigger value="uitslag">Uitslag</TabsTrigger><TabsTrigger value="verloop">Verloop</TabsTrigger><TabsTrigger value="opzet">Opzet en controle</TabsTrigger></TabsList>
-        <TabsContent value="uitslag"><MeasurementReport e={e} /></TabsContent>
+        <TabsContent value="uitslag"><MeasurementReport e={e} inRow /></TabsContent>
         <TabsContent value="verloop"><MeasureTimeline e={e} /></TabsContent>
         <TabsContent value="opzet"><ExpDetail e={e} task={task} openTask={openTask} /></TabsContent>
       </Tabs>
@@ -154,6 +185,9 @@ function SeoTab() {
   const searching = needle.length >= 2
   const shown = searching ? units.filter(u => u.members.some(hit)) : inKind.filter(u => filter === "alle" || facts.get(u.id)!.flags.has(filter))
   const newKeysOf = (u: Unit) => fresh.keysFor("exp", u.members.map(m => m.id))
+  const resultOf = (u: Unit) => fresh.notableFor("exp", u.members.map(m => m.id)).length > 0
+  // "Soort" alleen noemen als die afwijkt van wat het meest voorkomt (anders staat er overal "Meting")
+  const usual = useMemo(() => { const c = new Map<string, number>(); units.forEach(u => c.set(u.kind, (c.get(u.kind) || 0) + 1)); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0] }, [units])
   const toggle = (id: string, u: Unit) => { setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n }); fresh.markSeen(newKeysOf(u)) }
 
   const columns = useMemo<ColumnDef<Unit, any>[]>(() => [
@@ -191,9 +225,9 @@ function SeoTab() {
       if (f.flags.has("actie")) return <Late tone="red">Actie nodig</Late>
       return <None />
     } },
-    { id: "soort", header: "Soort", meta: { priority: 3, label: "Soort" }, cell: ({ row: { original: u } }) => KIND_META[u.kind].label },
+    { id: "soort", header: "Soort", meta: { priority: 3, label: "Soort" }, cell: ({ row: { original: u } }) => <span data-compact-skip={u.kind === usual || undefined}>{KIND_META[u.kind].label}</span> },
     { id: "doel", header: "Doel", meta: { priority: 3, label: "Doel" }, cell: ({ row: { original: u } }) => goalOf(u.members[0].baseline?.successMetric).goal },
-  ], [byKey, facts])
+  ], [byKey, facts, usual])
 
   if (loading) return <div className="flex flex-col gap-3"><Skeleton height={84} /><Skeleton height={240} /></div>
   if (!experiments.length) return (
@@ -202,35 +236,40 @@ function SeoTab() {
       action={<Link href="/taken" className="btn btn-secondary btn-sm">Naar Mijn taken</Link>} /></div>
   )
 
-  const newUnits = units.filter(u => newKeysOf(u).length).length
+  const newResults = units.filter(resultOf).length
+  const newOther = units.filter(u => newKeysOf(u).length && !resultOf(u)).length
+  const active = (kind !== "alle" ? 1 : 0) + (MORE.includes(filter as ExpFilter) ? 1 : 0)
   const stats: Stat[] = MAIN.map(f => ({ id: f, label: label(f), value: count(f), tone: count(f) ? TONE[f] : undefined }))
 
   return (
     <div className="flex flex-col gap-4">
       {!searching && <StatStrip label="Filter op status" stats={stats} active={MAIN.includes(filter as ExpFilter) ? filter : null} onSelect={id => go(kind, id || "alle")} />}
-      <Toolbar>
-        <label className="relative min-w-[240px] flex-1">
-          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Zoek op plaats, pagina of zoekwoord" aria-label="Zoek in metingen op plaats, pagina of zoekwoord" className={cn(control, "w-full pl-9")} />
-        </label>
-        <select aria-label="Soort" className={control} value={kind} onChange={e => go(e.target.value, filter)}>
-          <option value="alle">Alle soorten ({units.length})</option>
-          {(["experiment", "meting", "validatie"] as ExpKind[]).map(k => <option key={k} value={k}>{KIND_META[k].plural} ({units.filter(u => u.kind === k).length})</option>)}
-        </select>
-        <MoreFilter value={filter} onChange={f => go(kind, f)} count={count} />
-        {filter !== "alle" && !searching && <button type="button" className="text-[13px] font-semibold text-accent hover:underline" onClick={() => go(kind, "alle")}>Filter wissen</button>}
-        <InfoTip label="Hoe meten we?" content={<>Experiment: onzekere aanpassing met genoeg data. Meting: volgen zonder oordeel. Validatie: controleren of een technische oplossing werkt. Na 7 dagen kijken we of Google opnieuw langskwam, na 14 dagen volgt een voorlopig oordeel, na 28 dagen de eindmeting (56 bij te weinig data). Vergeleken worden even lange perioden vóór en na.</>} />
-      </Toolbar>
+      <Toolbar active={active}
+        search={
+          <label className="relative min-w-0 flex-1">
+            <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+            <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Zoek op plaats, pagina of zoekwoord" aria-label="Zoek in metingen op plaats, pagina of zoekwoord" className={cn(control, "w-full pl-9")} />
+          </label>
+        }
+        filters={<>
+          <select aria-label="Soort" className={control} value={kind} onChange={e => go(e.target.value, filter)}>
+            <option value="alle">Alle soorten ({units.length})</option>
+            {(["experiment", "meting", "validatie"] as ExpKind[]).map(k => <option key={k} value={k}>{KIND_META[k].plural} ({units.filter(u => u.kind === k).length})</option>)}
+          </select>
+          <MoreFilter value={filter} onChange={f => go(kind, f)} count={count} />
+          {(filter !== "alle" || kind !== "alle") && !searching && <button type="button" className="text-left text-[13px] font-semibold whitespace-nowrap text-accent hover:underline" onClick={() => go("alle", "alle")}>Filters wissen</button>}
+        </>}
+        info={<InfoTip label="Hoe meten we?" content={<>Experiment: onzekere aanpassing met genoeg data. Meting: volgen zonder oordeel. Validatie: controleren of een technische oplossing werkt. Na 7 dagen kijken we of Google opnieuw langskwam, na 14 dagen volgt een voorlopig oordeel, na 28 dagen de eindmeting (56 bij te weinig data). Vergeleken worden even lange perioden vóór en na.</>} />} />
       {searching
         ? <p className="text-[13px] text-muted">{shown.length ? `${shown.length} ${shown.length === 1 ? "resultaat" : "resultaten"} voor "${q.trim()}", alle soorten.` : `Geen metingen gevonden voor "${q.trim()}".`}</p>
-        : filter !== "alle" ? <p className="text-[13px] text-muted">{text(filter)}</p> : <NewNote n={newUnits} what={newUnits === 1 ? "meting" : "metingen"} />}
+        : filter !== "alle" ? <p className="text-[13px] text-muted">{text(filter)}</p> : <NewNote results={newResults} other={newOther} onMarkAll={() => fresh.markAll(["exp"])} />}
       {shown.length > 0 ? (
         <div>
           <DataTable label="Experimenten" data={shown} columns={columns} getRowId={u => u.id}
             open={new Set(shown.filter(u => open.has(u.id) !== (searching && u.members.length > 1)).map(u => u.id))}
             onToggle={toggle}
-            rowClassName={u => (newKeysOf(u).length ? newRow : undefined)}
-            rowMarker={u => (newKeysOf(u).length ? <span className="mb-1"><span className="new-measure">Nieuwe meting</span></span> : null)}
+            rowClassName={u => (resultOf(u) ? newRow : undefined)}
+            rowMarker={u => (newKeysOf(u).length ? <Marker result={resultOf(u)} /> : null)}
             renderDetail={u => <UnitDetail u={u} task={byKey.get(u.members[0].advice_key)} byKey={byKey} openTask={openTask} hit={hit} />} />
           <Legend />
         </div>
@@ -257,6 +296,7 @@ function ContentTab() {
   const count = (f: ExpFilter) => byType.filter(i => facts.get(i.id)!.flags.has(f)).length
   const shown = cf === "alle" ? byType : byType.filter(i => facts.get(i.id)!.flags.has(cf))
   const newKeysOf = (i: ContentIdea) => [...fresh.keysFor("content", [i.id]), ...fresh.keysFor("update", [i.id])]
+  const resultOf = (i: ContentIdea) => fresh.notableFor("content", [i.id]).length + fresh.notableFor("update", [i.id]).length > 0
   const toggle = (id: string, i: ContentIdea) => { setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n }); fresh.markSeen(newKeysOf(i)) }
 
   const columns = useMemo<ColumnDef<ContentIdea, any>[]>(() => [
@@ -286,28 +326,31 @@ function ContentTab() {
       text="Zodra een artikel of contentkans als gepubliceerd wordt vastgelegd, meet het dashboard automatisch hoe het presteert: na 7, 14 en 28 dagen (56 bij het doel SEO-groei of zichtbaarheid, of bij te weinig data); een bijgewerkte pagina vóór en na de aanpassing."
       action={<Link href="/content" className="btn btn-secondary btn-sm">Naar Content</Link>} /></div>
   )
-  const newItems = all.filter(i => newKeysOf(i).length).length
+  const newResults = all.filter(resultOf).length
+  const newOther = all.filter(i => newKeysOf(i).length && !resultOf(i)).length
+  const active = (type !== "alle" ? 1 : 0) + (MORE.includes(cf as ExpFilter) ? 1 : 0)
   const stats: Stat[] = MAIN.map(f => ({ id: f, label: label(f), value: count(f), tone: count(f) ? TONE[f] : undefined }))
   const otherKinds = [...all.filter(i => contentTypeOf(i) === "overig").reduce((m, i) => { const k = i.content_type_note?.trim() || "Niet omschreven"; m.set(k, (m.get(k) || 0) + 1); return m }, new Map<string, number>())]
 
   return (
     <div className="flex flex-col gap-4">
       <StatStrip label="Filter op status" stats={stats} active={MAIN.includes(cf as ExpFilter) ? cf : null} onSelect={id => setCf((id || "alle") as ExpFilter | "alle")} />
-      <Toolbar>
-        <select aria-label="Soort content" className={control} value={type} onChange={e => setType(e.target.value as ContentType | "alle")}>
-          <option value="alle">Alle content ({all.length})</option>
-          {(["artikel", "pagina", "overig"] as ContentType[]).map(t => <option key={t} value={t}>{CONTENT_TYPES[t].plural} ({all.filter(i => contentTypeOf(i) === t).length})</option>)}
-        </select>
-        <MoreFilter value={cf} onChange={setCf} count={count} />
-        {cf !== "alle" && <button type="button" className="text-[13px] font-semibold text-accent hover:underline" onClick={() => setCf("alle")}>Filter wissen</button>}
-        <InfoTip label="Hoe meten we content?" content={<>Artikelen worden gemeten tegen het doel en de succesgrens die bij publicatie zijn vastgelegd: na 7 dagen signalering, na 14 dagen een eerste beoordeling, na 28 dagen het oordeel (56 bij SEO-groei, zichtbaarheid of te weinig data). Bijgewerkte pagina&apos;s worden vóór en na de aanpassing vergeleken.{otherKinds.length ? ` Overig: ${otherKinds.map(([k, n]) => `${k} (${n})`).join(", ")}.` : ""}</>} />
-      </Toolbar>
-      {cf !== "alle" ? <p className="text-[13px] text-muted">{text(cf)}</p> : <NewNote n={newItems} what={newItems === 1 ? "artikel of pagina" : "artikelen of pagina's"} />}
+      <Toolbar active={active}
+        filters={<>
+          <select aria-label="Soort content" className={control} value={type} onChange={e => setType(e.target.value as ContentType | "alle")}>
+            <option value="alle">Alle content ({all.length})</option>
+            {(["artikel", "pagina", "overig"] as ContentType[]).map(t => <option key={t} value={t}>{CONTENT_TYPES[t].plural} ({all.filter(i => contentTypeOf(i) === t).length})</option>)}
+          </select>
+          <MoreFilter value={cf} onChange={setCf} count={count} />
+          {(cf !== "alle" || type !== "alle") && <button type="button" className="text-left text-[13px] font-semibold whitespace-nowrap text-accent hover:underline" onClick={() => { setCf("alle"); setType("alle") }}>Filters wissen</button>}
+        </>}
+        info={<InfoTip label="Hoe meten we content?" content={<>Artikelen worden gemeten tegen het doel en de succesgrens die bij publicatie zijn vastgelegd: na 7 dagen signalering, na 14 dagen een eerste beoordeling, na 28 dagen het oordeel (56 bij SEO-groei, zichtbaarheid of te weinig data). Bijgewerkte pagina&apos;s worden vóór en na de aanpassing vergeleken.{otherKinds.length ? ` Overig: ${otherKinds.map(([k, n]) => `${k} (${n})`).join(", ")}.` : ""}</>} />} />
+      {cf !== "alle" ? <p className="text-[13px] text-muted">{text(cf)}</p> : <NewNote results={newResults} other={newOther} onMarkAll={() => fresh.markAll(["content", "update"])} />}
       {shown.length > 0 ? (
         <div>
           <DataTable label="Gemeten content" data={shown} columns={columns} getRowId={i => i.id} open={open} onToggle={toggle}
-            rowClassName={i => (newKeysOf(i).length ? newRow : undefined)}
-            rowMarker={i => (newKeysOf(i).length ? <span className="mb-1"><span className="new-measure">Nieuwe meting</span></span> : null)}
+            rowClassName={i => (resultOf(i) ? newRow : undefined)}
+            rowMarker={i => (newKeysOf(i).length ? <Marker result={resultOf(i)} /> : null)}
             renderDetail={i => (
               <div className="flex flex-col gap-2">
                 <p className="text-xs text-muted"><Link href={`/content/${i.id}?van=experimenten`} className="font-semibold">Open de contentkans</Link> · {i.advice === "bijwerken" ? "aangepast op" : "gepubliceerd op"} {dateLong(i.published_at!)}</p>
@@ -327,21 +370,10 @@ export default function ExperimentsV2() {
   const router = useRouter()
   const params = useSearchParams()
   const tab = params.get("tab") === "content" ? "content" : "seo"
-  const { loading, experiments } = useWorkspace()
-  const units = useMemo(() => unitsOf(experiments), [experiments])
-  const facts = useMemo(() => new Map(units.map(u => [u.id, unitFacts(u.members)])), [units])
-  const action = units.filter(u => facts.get(u.id)!.flags.has("actie")).length
-  const fresh = units.filter(u => facts.get(u.id)!.flags.has("nieuw")).length
-  const decided = units.filter(u => u.kind === "experiment" && unitOutcome(u) && OUTCOME_META[unitOutcome(u)!].decisive).length
-  const running = units.filter(u => !unitOutcome(u)).length
-
   return (
     <div className="v2 font-sans text-ink">
-      <PageHeader title="Experimenten"
-        status={loading ? null : !units.length ? { tone: "info", text: "Nog geen metingen. Ze starten zodra je een taak als uitgevoerd markeert." } : {
-          tone: (action ? "attention" : "info") as StatusTone,
-          text: [action ? `${action} ${action === 1 ? "vraagt" : "vragen"} actie` : "Geen actie nodig", fresh ? `${fresh} met een nieuw resultaat` : "", `${running} lopend`, decided ? `${decided} met een eindoordeel` : ""].filter(Boolean).join(" · "),
-        }} />
+      {/* Geen statusregel onder de titel: de kerncijfers staan direct eronder in de filterstrook */}
+      <PageHeader title="Experimenten" />
       <Tabs value={tab} onValueChange={v => router.replace(v === "content" ? "/experimenten?tab=content" : "/experimenten", { scroll: false })} className="gap-5">
         <TabsList aria-label="SEO of content">
           <TabsTrigger value="seo">SEO</TabsTrigger>

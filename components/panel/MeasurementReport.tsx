@@ -77,7 +77,9 @@ export function MeasureTimeline({ e, members }: { e: Experiment; members?: Exper
   )
 }
 
-export function MeasurementReport({ e, compact = false }: { e: Experiment; compact?: boolean }) {
+// inRow: getoond in een uitgeklapte tabelrij, waar status en signaal al in de rij staan: dan geen
+// badges bovenaan, alleen een korte regel met "voorlopig" en de betrouwbaarheid.
+export function MeasurementReport({ e, compact = false, inRow = false }: { e: Experiment; compact?: boolean; inRow?: boolean }) {
   const r = latestReport(e)
   const overlap = e.baseline?.overlapWith as { at: string; with: { description: string; changedAt: string }[] } | undefined
   if (!r) {
@@ -85,7 +87,7 @@ export function MeasurementReport({ e, compact = false }: { e: Experiment; compa
     const last = e.result_56d || e.result_28d || e.result_14d || e.result_7d
     return (
       <div className="mr">
-        <div className="mr-head"><StatusBadges e={e} /></div>
+        {!inRow && <div className="mr-head"><StatusBadges e={e} /></div>}
         <p className="mr-headline">{last?.summary || (e.result_7d ? "Signaleringsmeting gedaan; de eerste beoordeling volgt na 14 dagen." : "Nog geen meting. Na 7 dagen volgt de signaleringsmeting (crawlcontrole).")}</p>
         {overlap && <p className="mr-overlap">Overlap vastgelegd: uitgevoerd terwijl op dezelfde pagina &ldquo;{overlap.with[0]?.description}&rdquo; werd gemeten.</p>}
       </div>
@@ -93,20 +95,25 @@ export function MeasurementReport({ e, compact = false }: { e: Experiment; compa
   }
   return (
     <div className="mr">
-      <div className="mr-head">
-        <StatusBadges e={e} />
-        <Badge tone={LEVEL[r.reliability.level]} title={r.reliability.reasons.join("; ")}>Betrouwbaarheid: {r.reliability.level}</Badge>
-        {r.provisional && <span className="subtle small">voorlopig, dag {r.day}</span>}
-      </div>
+      {inRow ? (
+        <p className="subtle small mr-meta" title={r.reliability.reasons.join("; ")}>{r.provisional ? `Voorlopig, dag ${r.day}` : `Dag ${r.day}`} · betrouwbaarheid {r.reliability.level}</p>
+      ) : (
+        <div className="mr-head">
+          <StatusBadges e={e} />
+          <Badge tone={LEVEL[r.reliability.level]} title={r.reliability.reasons.join("; ")}>Betrouwbaarheid: {r.reliability.level}</Badge>
+          {r.provisional && <span className="subtle small">voorlopig, dag {r.day}</span>}
+        </div>
+      )}
       <p className="mr-headline">{r.headline}</p>
       <p className="mr-expl">{r.explanation}</p>
       <p className="mr-next"><b>Vervolgadvies: {ADVICE[r.advice]}.</b> {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
       {r.rows.length > 0 && (
         <div className="table-wrap">
           <table className="mini-table mr-table">
-            <thead><tr><th>Meetwaarde</th><th className="num">Nulmeting ({r.day} d vóór)</th><th className="num">Nu ({r.day} d na)</th><th className="num">Verschil</th><th className="num">%</th></tr></thead>
+            <caption className="mr-caption">{r.day} dagen vóór de aanpassing (nulmeting) tegenover {r.day} dagen erna</caption>
+            <thead><tr><th>Meetwaarde</th><th className="num">Vóór</th><th className="num">Na</th><th className="num">Verschil</th><th className="num mr-pct">%</th></tr></thead>
             <tbody>{r.rows.map(row => (
-              <tr key={row.key}><td>{row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num"><TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{fmt(row, row.after)}</TrendValue></td><td className="num"><Diff r={row} /></td><td className="num">{row.pct === null ? "—" : <TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{`${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</TrendValue>}</td></tr>
+              <tr key={row.key}><td>{row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num"><TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{fmt(row, row.after)}</TrendValue></td><td className="num"><Diff r={row} /></td><td className="num mr-pct">{row.pct === null ? "—" : <TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{`${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</TrendValue>}</td></tr>
             ))}</tbody>
           </table>
         </div>

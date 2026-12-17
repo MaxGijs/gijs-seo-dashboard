@@ -66,3 +66,12 @@ test("de crawlcontrole na 7 dagen van een meting komt niet als pop-up", () => {
   assert.equal(seoItems([exp({ kind: "meting", result_7d: { measuredAt: "2026-12-07", summary: "3 van 3 gecrawld" } })], [], "2026-12-01").length, 0)
   assert.equal(seoItems([exp({ result_7d: { measuredAt: "2026-12-07", summary: "3 van 3 gecrawld" } })], [], "2026-12-01").length, 1)
 })
+
+test("alleen echte uitslagen komen in de pop-up (notable); 'nog te vroeg' en neutraal niet", () => {
+  assert.equal(seoItems([exp({ result_14d: { measuredAt: "2026-12-07", report: rep() } })], [], "2026-12-01")[0].notable, true)
+  assert.equal(seoItems([exp({ result_14d: { measuredAt: "2026-12-07", report: rep({ effect: "neutraal" }) } })], [], "2026-12-01")[0].notable, false)
+  assert.equal(seoItems([exp({ result_7d: { measuredAt: "2026-12-07", summary: "gecrawld" } })], [], "2026-12-01")[0].notable, false)
+  const idea = { id: "c1", title: "Kruipruimte isoleren", status: "gepubliceerd", advice: "nieuw", service: "vloer", origin: "zoekdata", published_at: "2026-11-26", success_plan: { goal: "bereik", threshold: null },
+    evals: { d7: { impressions: 200, clicks: 7, ctr: 0.035, position: 5.3, measured_at: "2026-12-03T05:31:00Z", window: "2026-11-26 – 2026-12-02", ga4: { views: 1 } } } }
+  assert.equal(contentItems([idea], [], "2026-12-01", "2026-12-04")[0].notable, false)
+})
