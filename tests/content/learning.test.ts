@@ -38,3 +38,37 @@ test("losse woorden verlagen geen score meer", () => {
   assert.ok(!eff.matches.some(m => m.label.startsWith("onderwerp")))
   for (const ls of feedbackLessons(l).filter(x => x.key.startsWith("feedback|onderwerp|"))) assert.equal(ls.effect?.type, "info")
 })
+
+test("fout van het systeem (verkeerd bericht of verkeerde dienst) leert geen voorkeuren", () => {
+  const l = learnFromFeedback([
+    rejected("a", "Subsidie voor je huis", ["opmerking"], "De aanleiding is volledig verkeerd gekoppeld: het bericht gaat over een voetballer. De 2 vertoningen in Search Console zijn onvoldoende zoekvraag. De dashboardscore van 72/100 is onterecht."),
+    rejected("b", "SpaceX mag satellieten lanceren", ["verkeerde dienst gekoppeld", "past niet bij Gijs"]),
+  ])
+  assert.equal(l.reasons.get("koppeling")?.n, 1)
+  assert.equal(l.reasons.get("zoekvraag"), undefined)
+  assert.equal(l.reasons.get("actualiteit"), undefined)
+  assert.equal(l.topics.size, 0)
+})
+
+test("geen eigen zoekvraag: alleen bij kansen van dezelfde herkomst als de afwijzingen", () => {
+  const l = onlyApplicable(learnFromFeedback([
+    rejected("a", "Zonnepark bij Schiphol", ["opmerking"], "De 21 vertoningen in Search Console gaan over andere zoekvragen."),
+    rejected("b", "Claim tegen handelaar", ["opmerking"], "De 6 vertoningen bewijzen geen belangstelling."),
+  ]), new Set())
+  const news = feedbackEffects(l, { subject: "Nieuw bericht", origin: "actualiteit", impact: "overig", regions: [], demand: 3, kind: "nieuws" })
+  const evergreen = feedbackEffects(l, { subject: "Kun je een kruipruimte isoleren?", origin: "seizoen", impact: "overig", regions: [], demand: 3, kind: "A" })
+  assert.ok(news.matches.some(m => m.label === "geen eigen zoekvraag"))
+  assert.ok(!evergreen.matches.some(m => m.label === "geen eigen zoekvraag"))
+})
+
+test("'geen nieuwe regelgeving' is geen indelingsfout en geen feitelijke fout", () => {
+  const l = learnFromFeedback([rejected("a", "Terugleverkosten", ["opmerking"], "Het nieuws bevat geen nieuwe regelgeving en maakt de bestaande informatie op de website niet onjuist.")])
+  assert.ok(l.reasons.has("geenwijziging"))
+  assert.ok(!l.reasons.has("indeling"))
+  assert.ok(!l.reasons.has("onjuist"))
+})
+
+test("VvE en appartementseigenaren worden herkend als verkeerde doelgroep", () => {
+  const l = learnFromFeedback([rejected("a", "VvE artikel over zonnepanelen?", ["past niet bij Gijs"], "Het onderwerp richt zich op appartementseigenaren en VvE's.")])
+  assert.ok(l.reasons.has("doelgroep"))
+})

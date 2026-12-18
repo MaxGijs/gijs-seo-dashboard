@@ -12,7 +12,7 @@ import {
   commercialFor, consistencyIssues, CONTENT_MODEL_VERSION, ctaFor, defaultAngle, formatFor, GENERAL_TERMS, priorityFor,
   MIN_DIRECT_IMPRESSIONS, PROVINCES, regionNote, regionsIn, risksFor, SCAN_SERVICE, scoreIdea, SERVICE_TERMS, serviceLabel, servicePage, TITLE_MAX,
 } from "./model"
-import { explainedRejection, feedbackEffects, noteOf, REASONS, type Learned } from "./feedback"
+import { explainedRejection, feedbackEffects, noteOf, REASONS, systemError, type Learned } from "./feedback"
 import { PREFERENCE_MIN } from "@/lib/learning"
 import { coverageText, type Coverage } from "./coverage"
 import { assessNews, CATEGORY_META, classify, conceptLabel, directOnly, GENERIC_SUFFIX, isCustomerQuestion, focusOf, questionOf, rateKeywords, sameMainQuestion, sumImpressions, type Kind, type NewsAssessment } from "./customer"
@@ -222,7 +222,7 @@ function rejectedIds(ctx: Ctx, service: string | null, origin: Origin): string[]
   if (ctx.ignoreRejections?.has(`${service || "-"}|${origin}`)) return []
   // Afgewezen omdat het al op de site staat: zegt niets over het onderwerp zelf (daar is de controle "staat al op de site" voor)
   // Met een toelichting waarin een reden of onderwerp herkend wordt: telt alleen via die reden of dat onderwerp (zie feedback.ts)
-  const ids = ctx.existing.filter(e => e.status === "afgewezen" && e.service === service && e.origin === origin && !REASONS.dubbel.pattern.test(noteOf(e as any)) && !explainedRejection(e as any)).map(e => e.id)
+  const ids = ctx.existing.filter(e => e.status === "afgewezen" && e.service === service && e.origin === origin && !REASONS.dubbel.pattern.test(noteOf(e as any)) && !explainedRejection(e as any) && !systemError(e as any)).map(e => e.id)
   // Eén afwijzing is een voorstel: pas vanaf twee (of na bevestiging) telt het mee in de score
   return ids.length >= PREFERENCE_MIN || ctx.confirmedRejections?.has(`${service || "-"}|${origin}`) ? ids : []
 }

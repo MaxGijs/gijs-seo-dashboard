@@ -9,7 +9,7 @@
 import { SERVICE_TERMS, type ContentIdea, type Impact, type Origin } from "./model"
 import type { Lesson } from "@/lib/learning"
 
-export type ReasonCode = "koppeling" | "doelgroep" | "bedrijfsnieuws" | "zoekvraag" | "actualiteit" | "regio" | "kortlopend" | "dubbel" | "indeling" | "onjuist" | "toon" | "klantprobleem" | "voorstel" | "energiescan" | "technisch"
+export type ReasonCode = "koppeling" | "doelgroep" | "bedrijfsnieuws" | "zoekvraag" | "actualiteit" | "regio" | "kortlopend" | "dubbel" | "indeling" | "geenwijziging" | "onjuist" | "toon" | "klantprobleem" | "voorstel" | "energiescan" | "technisch"
 
 export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effect: string; applies: boolean }> = {
   koppeling: {
@@ -20,7 +20,7 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
   },
   doelgroep: {
     label: "Verkeerde doelgroep",
-    pattern: /(aankoop|koop)beslissing|nieuwszoekers?|gedupeerd|verkeerde doelgroep|niet voor (huis|woning)eigenaren|huurders|installateurs|ondernemers|conversie(kans)?|energiescan (wil(len)? )?aanvragen|commerci[ëe]le (zoek)?intentie|geen klant(en)?|trekt (vooral )?(de )?verkeerde/i,
+    pattern: /(aankoop|koop)beslissing|nieuwszoekers?|gedupeerd|verkeerde doelgroep|niet voor (huis|woning)eigenaren|huurders|installateurs|ondernemers|conversie(kans)?|energiescan (wil(len)? )?aanvragen|commerci[ëe]le (zoek)?intentie|geen klant(en)?|trekt (vooral )?(de )?verkeerde|\bvve'?s?\b|appartement(s)?eigenaren|bezoekers (aan )?die we niet kunnen helpen/i,
     effect: "Nieuwe kansen over hetzelfde soort onderwerp (zelfde herkomst en soort gevolgen) krijgen een lagere score.",
     applies: true,
   },
@@ -62,8 +62,15 @@ export const REASONS: Record<ReasonCode, { label: string; pattern: RegExp; effec
   },
   indeling: {
     label: "Verkeerd ingedeeld (soort nieuws)",
-    pattern: /classificatie|ingedeeld|indeling|geen (nieuwe |echte )?regelgeving|geen daadwerkelijk|verkeerde? (soort|categorie)/i,
+    pattern: /classificatie|ingedeeld|indeling|verkeerde? (soort|categorie)/i,
     effect: "Ter informatie: de indeling van nieuws (regels, subsidie, kosten) wordt nog niet automatisch bijgesteld.",
+    applies: false,
+  },
+  // Apart van "verkeerd ingedeeld": de indeling klopte, maar er was niets nieuws te melden
+  geenwijziging: {
+    label: "Geen nieuwe regel of nieuw feit: bestaande pagina's kloppen nog",
+    pattern: /geen (nieuwe |echte )?regelgeving|geen daadwerkelijk|niet (on)?juist of onvolledig|(maakt|is) de (bestaande|huidige) informatie[^.]{0,30}niet onjuist|niet onjuist of onvolledig|geen (nieuwe )?(feiten|wijziging)|(alleen|pas) (een )?(pagina-?)?update[^.]{0,60}onjuist of onvolledig/i,
+    effect: "Ter informatie: een pagina-update of nieuw artikel hoort alleen bij nieuws dat bestaande informatie onjuist of onvolledig maakt; dat controleert de relevantiecontrole al.",
     applies: false,
   },
   klantprobleem: {
@@ -150,8 +157,8 @@ export function readNote(raw: string, ideaText: string, title?: string): ReadNot
   const note = raw.replace(/\b\S+\+\d+\b/g, " ").replace(/[ \t]{2,}/g, " ").trim()
   const reasons: ReadNote["reasons"] = []
   for (const code of Object.keys(REASONS) as ReasonCode[]) {
-    // "De classificatie is onjuist" gaat over de indeling, niet over een feitelijke fout
-    const s = sentences(note).find(x => REASONS[code].pattern.test(x) && !(code === "onjuist" && REASONS.indeling.pattern.test(x)))
+    // "De classificatie is onjuist" gaat over de indeling, en "maakt de informatie niet onjuist" juist niet over een fout
+    const s = sentences(note).find(x => REASONS[code].pattern.test(x) && !(code === "onjuist" && (REASONS.indeling.pattern.test(x) || REASONS.geenwijziging.pattern.test(x))))
     if (s) reasons.push({ code, quote: s.length > 220 ? s.slice(0, 217) + "…" : s })
   }
   // Verkeerd gekoppeld nieuws: de woorden komen uit het verkeerde bericht, dus geen onderwerpen leren
@@ -174,6 +181,17 @@ export function readNote(raw: string, ideaText: string, title?: string): ReadNot
 }
 
 type IdeaLike = Pick<ContentIdea, "id" | "title" | "status" | "origin"> & Partial<Pick<ContentIdea, "summary" | "why_now" | "feedback" | "impact" | "decision_note" | "regions">>
+
+// Afgewezen door een fout van het systeem (verkeerd nieuwsbericht of verkeerde dienst gekoppeld): dat zegt niets
+// over wat jullie willen. Zo'n afwijzing telt alleen als melding "bron en content niet gekoppeld", niet voor
+// de dienst, niet voor andere redenen (zoekvraag, actualiteit, …) en niet voor onderwerpen.
+export const WRONG_SERVICE_TAG = "verkeerde dienst gekoppeld"
+export function systemError(i: IdeaLike): boolean {
+  const tags = (i.feedback || []).map(f => f.tag)
+  if (tags.includes(WRONG_SERVICE_TAG) || tags.includes(reasonTag("koppeling"))) return true
+  const note = noteOf(i)
+  return !!note && sentences(note).some(x => REASONS.koppeling.pattern.test(x))
+}
 // Tekst waarin onderwerpen gezocht worden: titel en samenvatting van de kans. "Waarom nu" niet bij
 // automatische kansen: daar staan zinnen die het systeem zelf schrijft ("Subsidienieuws leidt direct
 // tot zoekvragen"), en een woord daaruit is geen onderwerp van het nieuws.
@@ -197,6 +215,8 @@ export function learnFromFeedback(ideas: IdeaLike[], ignore: Set<string> = new S
     const r = note ? readNote(note, ideaText(i), i.title) : { reasons: [], topics: [] } as ReadNote
     // Gekozen redenen tellen altijd; herkende redenen uit de tekst komen erbij
     for (const code of chosen) if (!r.reasons.some(x => x.code === code)) r.reasons.push({ code, quote: `Gekozen reden: ${REASONS[code].label.toLowerCase()}${note ? `. ${note.length > 160 ? note.slice(0, 157) + "…" : note}` : ""}` })
+    // Fout van het systeem: alleen de melding zelf, geen voorkeuren
+    if (systemError(i)) { r.reasons = r.reasons.filter(x => x.code === "koppeling"); r.topics = [] }
     for (const { code, quote } of r.reasons) {
       if (ignore.has(`reden|${code}`)) continue
       const cur = out.reasons.get(code) || { n: 0, quotes: [], impacts: new Set<string>(), origins: new Set<string>() }
@@ -258,7 +278,9 @@ export function feedbackEffects(l: Learned | undefined, d: { subject: string; su
   const doel = r.get("doelgroep")
   if (doel && doel.origins.has(d.origin) && doel.impacts.has(d.impact)) matches.push({ label: "vergelijkbaar onderwerp zonder aankoopbeslissing", ids: ids(doel.quotes) })
   const zv = r.get("zoekvraag")
-  if (zv && d.demand < 10) matches.push({ label: "geen eigen zoekvraag", ids: ids(zv.quotes) })
+  // Alleen voor kansen van dezelfde herkomst als de afgewezen kansen (bijv. nieuws): een evergreen
+  // klantvraag zonder gemeten zoekvraag is niet hetzelfde, en zit al onder het plafond van 50
+  if (zv && zv.origins.has(d.origin) && d.demand < 10) matches.push({ label: "geen eigen zoekvraag", ids: ids(zv.quotes) })
   const reg = r.get("regio")
   if (reg && news && !d.regions.length) matches.push({ label: "landelijk nieuws", ids: ids(reg.quotes) })
   const biz = r.get("bedrijfsnieuws")
