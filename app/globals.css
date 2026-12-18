@@ -2071,3 +2071,5 @@ table .badge[class*="tone-"] svg { display: none; }
 .conclusion-box ul { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; }
 .conclusion-title { font-weight: 700; color: var(--green-800); margin-top: 0 !important; }
 .conclusion-verdict { font-weight: 600; }
+.plan-optional { margin-top: 12px; }
+.plan-optional .plan-fields { margin-top: 8px; }

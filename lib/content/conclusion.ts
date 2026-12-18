@@ -8,7 +8,19 @@ export interface Conclusion { day: number; verdict: string; facts: string[]; mea
 
 const pctNl = (r: number) => `${(Math.round(r * 1000) / 10).toString().replace(".", ",")}%`
 
-export function articleConclusion(idea: Pick<ContentIdea, "evals" | "success_plan" | "published_at">, pv: PlanVerdict | null): Conclusion | null {
+type Other = Pick<ContentIdea, "id" | "status" | "evals"> & { advice?: ContentIdea["advice"] }
+const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2 }
+
+// Zonder doel is de vergelijking met jullie eigen artikelen het ijkpunt (vanaf 3 andere gemeten artikelen)
+function versusOthers(id: string | undefined, key: ArticleKey, e: Eval, all: Other[]): string | null {
+  const others = all.filter(o => o.id !== id && o.status === "gepubliceerd" && o.advice !== "bijwerken" && o.evals?.[key]).map(o => o.evals[key] as Eval)
+  if (others.length < 3) return null
+  const word = (v: number, m: number) => (v >= m * 1.3 ? "meer" : v <= m * 0.7 ? "minder" : "ongeveer evenveel")
+  const mi = median(others.map(o => o.impressions)), mc = median(others.map(o => o.clicks))
+  return `Vergeleken met jullie ${others.length} andere artikelen na ${key.slice(1)} dagen: ${word(e.impressions, mi)} vertoningen (${num(e.impressions)} tegen meestal ${num(Math.round(mi))}) en ${word(e.clicks, mc)} klikken (${num(e.clicks)} tegen meestal ${num(Math.round(mc))}).`
+}
+
+export function articleConclusion(idea: Pick<ContentIdea, "evals" | "success_plan" | "published_at"> & { id?: string }, pv: PlanVerdict | null, all: Other[] = []): Conclusion | null {
   if (!articleDone(idea as any)) return null
   const ev = idea.evals || {}
   const key: ArticleKey = ev.d56 ? "d56" : "d28"
@@ -36,6 +48,8 @@ export function articleConclusion(idea: Pick<ContentIdea, "evals" | "success_pla
     else if (growth <= Math.max(5, p.impressions * 0.05)) facts.push(`Na dag ${prevDay} kwamen er nauwelijks vertoningen bij (${growth >= 0 ? "+" : ""}${num(growth)}): het artikel wordt weinig meer getoond.`)
     if (p.position && e.position && Math.abs(e.position - p.position) >= 1) facts.push(`De positie ${e.position < p.position ? "verbeterde" : "zakte"} van ${pos(p.position)} naar ${pos(e.position)}.`)
   }
+  const vs = versusOthers(idea.id, key, e, all)
+  if (vs) facts.push(vs)
   const g = e.ga4
   if (g) {
     const leadsKnown = g.measurement === "ok" && g.requests !== null && g.requests !== undefined

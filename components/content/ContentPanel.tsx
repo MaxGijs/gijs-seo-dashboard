@@ -93,6 +93,8 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
   const [typeEdit, setTypeEdit] = useState(false)
   // Primair doel en succesgrens (vastgelegd bij publicatie)
   const [plan, setPlan] = useState<PlanDraft>(() => draftPlan(idea, all))
+  // Een doel is optioneel: standaard wordt een artikel alleen gevolgd (cijfers, vergelijking en conclusie)
+  const [withGoal, setWithGoal] = useState(!!idea.success_plan)
 
   useEffect(() => {
     if (isPage) return
@@ -564,7 +566,7 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                   const page = t === "pagina" || (t === "overig" && onExisting)
                   if (page && !pubUrl && idea.target_page && !/^\/kennis\//.test(idea.target_page)) setPubUrl(`https://www.groeninjestraat.nl${idea.target_page}`)
                 }
-                const valid = !!pubUrl && (pubType !== "overig" || !!typeNote.trim()) && (upd || planValid(plan))
+                const valid = !!pubUrl && (pubType !== "overig" || !!typeNote.trim()) && (upd || !withGoal || planValid(plan))
                 return (
                 <div className="inline-form">
                   <p className="field-label" id="cp-type-l">Wat heb je gemaakt?</p>
@@ -598,8 +600,14 @@ export default function ContentPanel({ idea, all, onClose, onUpdate, onDeleted, 
                       <textarea id="cp-unote" className="input" rows={2} style={{ width: "100%" }} value={updateNote} maxLength={600} onChange={e => setUpdateNote(e.target.value)} placeholder="Bijv. alinea over vocht in de kruipruimte toegevoegd, FAQ-vraag over subsidie aangepast" />
                     </div>
                   )}
-                  {!upd && <PlanFields idea={idea} all={all} plan={plan} setPlan={setPlan} />}
-                  <div className="inline-form-actions"><button className="btn btn-primary btn-sm" disabled={busy || !valid} onClick={() => act({ action: "publish", url: pubUrl, date: pubDate, type: pubType, type_note: typeNote, on_existing: onExisting, note: updateNote, ...(upd ? {} : { plan: planBody(idea, all, plan) }) }, upd ? "Vastgelegd als aangepaste pagina; voor/na-meting gestart" : "Vastgelegd als gepubliceerd; meting gestart")}>{upd ? "Vastleggen als aangepast" : "Vastleggen als gepubliceerd"}</button></div>
+                  {!upd && (
+                    <div className="plan-optional">
+                      <label className="plan-check"><input type="checkbox" checked={withGoal} onChange={e => setWithGoal(e.target.checked)} /><span>Ik weet al wat dit artikel moet opleveren <span className="subtle">(optioneel)</span></span></label>
+                      {withGoal ? <PlanFields idea={idea} all={all} plan={plan} setPlan={setPlan} />
+                        : <p className="field-hint" style={{ margin: "4px 0 0" }}>Niet nodig. Het artikel wordt gevolgd: na 7, 14 en 28 dagen zie je de cijfers, het verschil met de vorige meting, de vergelijking met jullie andere artikelen en na de eindmeting een conclusie. Een doel kun je later altijd nog toevoegen.</p>}
+                    </div>
+                  )}
+                  <div className="inline-form-actions"><button className="btn btn-primary btn-sm" disabled={busy || !valid} onClick={() => act({ action: "publish", url: pubUrl, date: pubDate, type: pubType, type_note: typeNote, on_existing: onExisting, note: updateNote, ...(upd || !withGoal ? {} : { plan: planBody(idea, all, plan) }) }, upd ? "Vastgelegd als aangepaste pagina; voor/na-meting gestart" : "Vastgelegd als gepubliceerd; meting gestart")}>{upd ? "Vastleggen als aangepast" : "Vastleggen als gepubliceerd"}</button></div>
                 </div>
                 )
               })() : (
@@ -997,9 +1005,9 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         </div>
       ) : (
         <div className="verdict-box tone-neutral" data-verdict="geen-plan">
-          <p className="verdict-label"><b>Gevolgd</b> <span className="subtle">· zonder doel of succesgrens</span></p>
-          <p>De cijfers staan hieronder, met de vergelijking met andere artikelen. Een doel of succesgrens is optioneel; leg die vast zodra je weet wat goed is.</p>
-          {onPlan && !editing && <button className="link-btn" onClick={() => setEditing(true)}>Doel of succesgrens vastleggen (optioneel)</button>}
+          <p className="verdict-label"><b>Gevolgd</b> <span className="subtle">· zonder doel, en dat is prima</span></p>
+          <p>De cijfers staan hieronder, met het verschil per meting, de vergelijking met jullie andere artikelen en na de eindmeting een conclusie.</p>
+          {onPlan && !editing && <button className="link-btn small" onClick={() => setEditing(true)}>Toch een doel toevoegen</button>}
         </div>
       )}
       {editing && onPlan && (
@@ -1032,7 +1040,7 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         </tbody>
       </table>
       </div>
-      {(() => { const c = articleConclusion(idea, pv); return c ? <ConclusionBox c={c} /> : null })()}
+      {(() => { const c = articleConclusion(idea, pv, all); return c ? <ConclusionBox c={c} /> : null })()}
       <details className="results-help"><summary><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Uitleg bij deze cijfers</summary><p className="field-hint">Telt vanaf de publicatiedatum. Onder elke waarde staat het verschil met de vorige meting, bijvoorbeeld &ldquo;+1 t.o.v. dag 7&rdquo;: dat is wat er sinds die meting bij kwam; &ldquo;±0&rdquo; betekent gelijk gebleven. Aanvragen = bezoeken die via dit artikel binnenkwamen en daarna een energiescan aanvroegen (alleen het event lead_created, één per sessie). Contactformulieren tellen niet als aanvraag. "Op [datum]": de meetdatum is nog niet bereikt. De meting na 7 dagen gebeurt precies een week na publicatie met voorlopige cijfers; die na 14, 28 en 56 dagen zodra Search Console de definitieve cijfers heeft (ongeveer 3 dagen later). "Nog niet binnen": de datum is voorbij maar de nachtelijke meting heeft het nog niet opgehaald. "Niet gemeten": de meetmethode ontbreekt of werkt niet. Bij de energiescanknop en lezen tot onderaan betekent dat: Google Analytics heeft de afgelopen 90 dagen op dit soort pagina's (zoals alle /kennis/-pagina's) geen enkel klik- of scroll-event ontvangen, dus er wordt nog niets gestuurd (zie de controletaak "Meten per artikel aanvullen via Google Tag Manager"). "0" is echt nul: de meting werkt, maar niemand klikte. "Te weinig data": te weinig vertoningen voor een betrouwbare positie.{anyMeasurementIssue ? " Let op: mogelijke aanvragen — meting wordt gecontroleerd (lead_created is nog niet definitief, zie de controletaak). Dit aantal is voorlopig en telt niet mee in het oordeel, voorspellingen of geleerde lessen." : ""}{keys.some(k => ev[k]?.ga4Error) ? ` GA4 kon niet worden gelezen: ${keys.map(k => ev[k]?.ga4Error).find(Boolean)}` : ""}</p></details>
     </>
   )

@@ -29,3 +29,10 @@ test("weinig zichtbaar na 56 dagen", () => {
   assert.equal(c.day, 56)
   assert.match(c.meaning, /nauwelijks zichtbaar/)
 })
+
+test("zonder doel: vergelijking met de eigen artikelen (vanaf 3)", () => {
+  const other = (id: string, imp: number, clicks: number) => ({ id, status: "gepubliceerd", advice: "nieuw", evals: { d28: ev(imp, clicks, 9) } })
+  const all = [other("a", 300, 5), other("b", 400, 6), other("c", 350, 4)] as any
+  const c = articleConclusion({ id: "x", published_at: "2026-11-18", success_plan: null, evals: { d14: ev(289, 1, 6.6), d28: ev(752, 3, 7) } } as any, null, all)!
+  assert.ok(c.facts.some(f => /3 andere artikelen na 28 dagen: meer vertoningen \(752 tegen meestal 350\) en minder klikken/.test(f)))
+})

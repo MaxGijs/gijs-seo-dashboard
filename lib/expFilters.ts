@@ -85,7 +85,7 @@ export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Dat
     if (pts.some(x => x!.confounders?.length)) { flags.add("beinvloed"); warning = `Beïnvloed: ${pts.flatMap(x => x!.confounders || []).slice(0, 2).join("; ")}` }
     if (!m?.baseline && !m?.outcome) warning = warning || "Nulmeting ontbreekt"
   } else {
-    goal = i.success_plan ? CONTENT_GOALS[i.success_plan.goal].label : "Nog geen doel vastgelegd"
+    goal = i.success_plan ? CONTENT_GOALS[i.success_plan.goal].label : "Gevolgd, zonder doel"
     const v = planVerdict(i as any, all as any, today)
     const k = latestArticleKey(i)
     const e = k ? (i.evals as any)[k] : null
@@ -98,7 +98,7 @@ export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Dat
     if (thin(i.evals?.d28)) flags.add("onvoldoende")
     const n = nextArticlePoint(i as any)
     next = n ? { date: n.date, days: n.days } : null
-    if (!i.success_plan) warning = warning || "Geen doel of succesgrens"
+    // Geen doel is geen probleem: een artikel wordt dan gevolgd (geen waarschuwing)
     const g = e?.ga4
     if (!warning && g && g.measurement !== "ok" && i.success_plan?.goal === "aanvragen") warning = "Aanvragen voorlopig: meting wordt gecontroleerd"
     if (!warning && e?.ga4Error) warning = "GA4 kon niet worden gelezen"
