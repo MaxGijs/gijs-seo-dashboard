@@ -8,7 +8,7 @@ import { useState } from "react"
 import { Badge } from "@/components/ui"
 import { dateShort, num, pct, pos } from "@/lib/format"
 import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, summarizeSignals, type Report, type Row } from "@/lib/measureLogic"
-import { CHANGE_TYPES, changeTypesOf } from "@/lib/experiment"
+import { CHANGE_TYPES, changeTypesOf, OUTCOME_META, type Outcome } from "@/lib/experiment"
 import { trend } from "@/lib/trend"
 import { TrendValue } from "./TrendValue"
 import type { Experiment } from "@/lib/types"
@@ -123,6 +123,7 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
         <div><dt>Mogelijke bijdrage van de wijziging</dt><dd>{r.contribution}</dd></div>
         <div><dt>Oorzakelijk effect</dt><dd>{r.causal}</dd></div>
       </dl>
+      {r.final && <SeoConclusion e={e} r={r} />}
       {!compact && <p className="subtle small mr-period">Meetperiode: {r.period}.</p>}
       {overlap && <p className="mr-overlap">Overlap vastgelegd: uitgevoerd op {dateShort(overlap.at)} terwijl op dezelfde pagina &ldquo;{overlap.with[0]?.description}&rdquo; werd gemeten.</p>}
       <details className="mr-more">
@@ -234,5 +235,30 @@ export function ExperimentFacts({ e, pages }: { e: Experiment; pages: string[] }
       {queries.length > 0 && <div><dt>Zoekwoorden</dt><dd className="mr-chips">{queries.map(q => <span key={q} className="mr-chip">{q}</span>)}</dd></div>}
       <div><dt>Wanneer</dt><dd>Live op {dateShort(e.changed_at)}</dd></div>
     </dl>
+  )
+}
+
+// Conclusie na de eindmeting (dag 28, of 56 na verlenging): uitkomst, wat er gebeurde, de volgende stap en
+// of het meetelt bij het leren. Zelfde regels als de pop-up "nieuwe uitslag".
+function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
+  const kind = e.kind || "experiment"
+  const o = e.outcome as Outcome | null
+  const verdict = kind === "meting" ? "Gemeten zonder oordeel: dit was geen zuiver experiment, dus er is geen geslaagd of niet geslaagd."
+    : kind === "validatie" ? "Validatie: gecontroleerd of de technische oplossing werkt."
+    : o && OUTCOME_META[o] ? `${OUTCOME_META[o].label}. ${OUTCOME_META[o].text}` : `${SIGNAL[r.effect].label}.`
+  const learn = kind !== "experiment" ? "Telt niet mee bij het leren: alleen zuivere experimenten met genoeg data verschuiven de adviezen."
+    : o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? `Telt mee bij het leren over dit soort aanpassing${o === "onduidelijk" ? " (als half mislukt)" : ""}.`
+    : "Telt niet mee bij het leren, zodat een onbetrouwbare uitkomst geen adviezen verschuift."
+  return (
+    <section className="conclusion-box" aria-label={`Conclusie na de eindmeting (dag ${r.day})`}>
+      <p className="conclusion-title">Conclusie na de eindmeting <span className="subtle">· dag {r.day}</span></p>
+      <p className="conclusion-verdict">{verdict}</p>
+      <ul>
+        <li>{r.observed}</li>
+        {r.influencedBy.length > 0 && <li>In dezelfde periode veranderde ook: {r.influencedBy.join("; ")}.</li>}
+      </ul>
+      <p><b>Volgende stap:</b> {ADVICE[r.advice]}. {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
+      <p className="subtle">{learn}</p>
+    </section>
   )
 }

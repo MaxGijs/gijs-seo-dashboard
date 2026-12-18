@@ -28,6 +28,7 @@ import { useNarrow } from "@/lib/useNarrow"
 import { trend, versusGoal, type Trend, type TrendUnit } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
 import { stepDelta, type DeltaKind } from "@/lib/content/delta"
+import { articleConclusion, type Conclusion } from "@/lib/content/conclusion"
 import {
   type Angle, type ContentIdea, ANGLE_META, effectiveScore, FEEDBACK_TAGS, FORMATS, IMPACT_META, ORIGIN_META, RELEVANCE_META, RELIABILITY_META,
   REVIEW_ROLES, requiredReviews, serviceLabel, STATUS_META, consistencyIssues, type Basis,
@@ -845,6 +846,19 @@ function Cell({ state, children, due }: { state: CellState; children?: React.Rea
   return <span className="subtle cell-state" data-state={state}>{CELL_TEXT[state]}</span>
 }
 
+// Conclusie na de eindmeting: oordeel, de cijfers samengevat, wat het betekent en de volgende stap
+export function ConclusionBox({ c }: { c: Conclusion }) {
+  return (
+    <section className="conclusion-box" aria-label={`Conclusie na de eindmeting (dag ${c.day})`}>
+      <p className="conclusion-title">Conclusie na de eindmeting <span className="subtle">· dag {c.day}</span></p>
+      <p className="conclusion-verdict">{c.verdict}</p>
+      {c.facts.length > 0 && <ul>{c.facts.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+      <p><b>Wat betekent dit?</b> {c.meaning}</p>
+      <p><b>Volgende stap:</b> {c.next}</p>
+    </section>
+  )
+}
+
 // Verschil met de vorige meting, onder de waarde ("+1 t.o.v. dag 7"). Groen = beter, rood = slechter, ±0 grijs.
 function StepDiff({ cur, prev, prevDay, kind = "count" }: { cur: number | null | undefined; prev: number | null | undefined; prevDay: number | null; kind?: DeltaKind }) {
   const x = prevDay ? stepDelta(cur, prev, kind) : null
@@ -859,6 +873,14 @@ function MomentPicker<K extends string>({ options, value, onChange }: { options:
       {options.map(o => <button key={o.key} type="button" aria-pressed={o.key === value} className={o.key === value ? "is-active" : ""} onClick={() => onChange(o.key)}>{o.label}{!o.measured && <span className="sr-only"> (nog niet gemeten)</span>}</button>)}
     </div>
   )
+}
+
+// Conclusie bij een bijgewerkte pagina: het eindoordeel volgens de vaste regel, met de volgende stap
+function updateConclusion(outcome: "succesvol" | "niet_succesvol" | "onduidelijk", day: number, reasons: string[]): Conclusion {
+  const facts = reasons.filter(r => !/^Ter informatie/.test(r)).slice(0, 4)
+  if (outcome === "succesvol") return { day, verdict: "Geslaagd: de aanpassing heeft de pagina verbeterd.", facts, meaning: "Deze manier van bijwerken werkt voor deze pagina.", next: "Zo laten. Dezelfde aanpak is een goede kandidaat voor vergelijkbare pagina's; het systeem neemt dit mee in de lessen." }
+  if (outcome === "niet_succesvol") return { day, verdict: "Niet geslaagd: de pagina deed het na de aanpassing slechter.", facts, meaning: "De aanpassing heeft deze pagina niet geholpen, of er speelde iets anders mee.", next: "Kijk wat er precies veranderd is en of iets anders meespeelde (zie hierboven). Overweeg het belangrijkste deel terug te zetten of anders aan te vullen, en meet dan opnieuw." }
+  return { day, verdict: "Geen duidelijk effect: de verandering valt binnen de normale schommeling.", facts, meaning: "De aanpassing heeft deze pagina niet merkbaar beter of slechter gemaakt.", next: "Niet verder aan deze pagina sleutelen op basis van deze meting; besteed de tijd aan andere kansen." }
 }
 
 // Resultaat van een bijgewerkte pagina: dezelfde pagina vóór en na, gecorrigeerd voor de hele site
@@ -917,6 +939,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
         </table>
       )}
       </div>
+      {j?.final && j.outcome && j.at && <ConclusionBox c={updateConclusion(j.outcome, j.at, j.reasons)} />}
       <p className="field-hint"><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Gemeten op {m?.page || idea.target_page || "de pagina"}{m?.queries.length ? `, zoekwoorden: ${m.queries.slice(0, 5).map(q => `"${q}"`).join(", ")}${m.queries.length > 5 ? ` en ${m.queries.length - 5} meer` : ""}` : ""}. Ervóór = de 28 dagen vóór de aanpassing; na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen. Klikken en vertoningen zijn omgerekend naar 28 dagen en gecorrigeerd voor groei of krimp van de hele site. {UPDATE_RULE}</p>
     </>
   )
@@ -1009,6 +1032,7 @@ function NewArticleResults({ idea, all, onPlan, busy }: { idea: ContentIdea; all
         </tbody>
       </table>
       </div>
+      {(() => { const c = articleConclusion(idea, pv); return c ? <ConclusionBox c={c} /> : null })()}
       <details className="results-help"><summary><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Uitleg bij deze cijfers</summary><p className="field-hint">Telt vanaf de publicatiedatum. Onder elke waarde staat het verschil met de vorige meting, bijvoorbeeld &ldquo;+1 t.o.v. dag 7&rdquo;: dat is wat er sinds die meting bij kwam; &ldquo;±0&rdquo; betekent gelijk gebleven. Aanvragen = bezoeken die via dit artikel binnenkwamen en daarna een energiescan aanvroegen (alleen het event lead_created, één per sessie). Contactformulieren tellen niet als aanvraag. "Op [datum]": de meetdatum is nog niet bereikt. De meting na 7 dagen gebeurt precies een week na publicatie met voorlopige cijfers; die na 14, 28 en 56 dagen zodra Search Console de definitieve cijfers heeft (ongeveer 3 dagen later). "Nog niet binnen": de datum is voorbij maar de nachtelijke meting heeft het nog niet opgehaald. "Niet gemeten": de meetmethode ontbreekt of werkt niet. Bij de energiescanknop en lezen tot onderaan betekent dat: Google Analytics heeft de afgelopen 90 dagen op dit soort pagina's (zoals alle /kennis/-pagina's) geen enkel klik- of scroll-event ontvangen, dus er wordt nog niets gestuurd (zie de controletaak "Meten per artikel aanvullen via Google Tag Manager"). "0" is echt nul: de meting werkt, maar niemand klikte. "Te weinig data": te weinig vertoningen voor een betrouwbare positie.{anyMeasurementIssue ? " Let op: mogelijke aanvragen — meting wordt gecontroleerd (lead_created is nog niet definitief, zie de controletaak). Dit aantal is voorlopig en telt niet mee in het oordeel, voorspellingen of geleerde lessen." : ""}{keys.some(k => ev[k]?.ga4Error) ? ` GA4 kon niet worden gelezen: ${keys.map(k => ev[k]?.ga4Error).find(Boolean)}` : ""}</p></details>
     </>
   )
