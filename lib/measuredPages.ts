@@ -24,7 +24,8 @@ export function measuredPages(experiments: Experiment[], contentTries: RouteTry[
     for (const p of pages) add(p, {
       kind: content ? "pagina" : "seo", key: `${e.id}|${p}`,
       title: content ? e.description : e.family_title || e.description,
-      since: String(e.changed_at).slice(0, 10), next: run.next, end: run.end, blocks: true,
+      // De homepage blokkeert niet (bijna elke sitebrede aanpassing raakt "/"), net als in running.ts
+      since: String(e.changed_at).slice(0, 10), next: run.next, end: run.end, blocks: normPage(p) !== "/",
     })
   }
   // Nieuwe artikelen die nog gemeten worden (eigen URL)

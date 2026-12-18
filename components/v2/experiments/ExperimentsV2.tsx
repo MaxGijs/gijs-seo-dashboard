@@ -398,7 +398,7 @@ function PagesTab() {
     { id: "klaar", header: "Meting klaar rond", meta: { priority: 2, label: "Klaar rond", className: "w-[200px]" }, cell: ({ row: { original: r } }) => (
       <span className="flex flex-col">
         <span className="whitespace-nowrap tabular-nums">{dateShort(r.end)}</span>
-        {r.blockedUntil && <span className="text-xs text-subtle">Nieuwe SEO-kans pas na {dateShort(r.blockedUntil)}</span>}
+        {r.blockedUntil && <span className="text-xs text-subtle">{r.blockedUntil === r.end ? "Nieuwe SEO-kans pas daarna" : `Nieuwe SEO-kans na ${dateShort(r.blockedUntil)}`}</span>}
       </span>
     ) },
   ], [])
