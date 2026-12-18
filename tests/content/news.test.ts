@@ -29,14 +29,17 @@ test("eindmeting: uitkomst en de les waarin het meetelt", () => {
   assert.equal(it.learned.lessons[0].title, "Titels herschrijven werken tot nu toe goed")
 })
 
-test("metingen en validaties tellen niet mee bij het leren; families zijn één bericht", () => {
+test("metingen tellen pas na de eindmeting half mee; families zijn één bericht", () => {
   const items = seoItems([
     exp({ id: "a", kind: "meting", family_id: "f", family_title: "Interne links", result_14d: { measuredAt: "2026-12-07", report: rep() } }),
     exp({ id: "b", kind: "meting", family_id: "f", family_title: "Interne links", result_14d: { measuredAt: "2026-12-07", report: rep() } }),
   ], [], "2026-12-01")
   assert.equal(items.length, 1)
   assert.match(items[0].sub!, /2 pagina's/)
-  assert.match(items[0].learned.text, /telt bewust niet mee/)
+  assert.match(items[0].learned.text, /Nog niets geleerd/)
+  assert.match(items[0].learned.text, /voor de helft mee/)
+  const v = seoItems([exp({ kind: "validatie", result_14d: { measuredAt: "2026-12-07", report: rep() } })], [], "2026-12-01")
+  assert.match(v[0].learned.text, /telt bewust niet mee/)
 })
 
 test("oude metingen (voor de periode) komen niet in de pop-up", () => {

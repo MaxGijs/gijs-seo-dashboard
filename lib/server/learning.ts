@@ -4,12 +4,12 @@
 import { getSupabase } from "./guard"
 import { explainedRejection, feedbackLessons, learnFromFeedback, noteOf, REASONS, systemError } from "@/lib/content/feedback"
 import { familyOutcome, VALIDATION_METRICS, type Outcome } from "@/lib/experiment"
-import { computeLessons, featuresOf, type ContentFact, type DecisionFact, type ExperimentFact, type Lesson } from "@/lib/learning"
+import { computeLessons, featuresOf, measurementOutcome, METING_WEIGHT, type ContentFact, type DecisionFact, type ExperimentFact, type Lesson } from "@/lib/learning"
 
 export async function recomputeLessons(by = "systeem") {
   const sb = getSupabase()
   const [{ data: exps }, { data: statuses }, { data: ideas }, { data: existing }] = await Promise.all([
-    sb.from("seo_experiments").select("id, advice_key, description, outcome, query, page, baseline, kind, family_id, family_title"),
+    sb.from("seo_experiments").select("id, advice_key, description, outcome, query, page, baseline, kind, family_id, family_title, result_28d, result_56d"),
     // Beslissingen over siteadvies (site:…) zijn geen SEO-adviezen; die tellen niet mee in de lessen
     sb.from("seo_advice_status").select("advice_key, status, note, snapshot").not("advice_key", "like", "site:%"),
     sb.from("content_ideas").select("id, title, service, origin, status, feedback, format, evals, text_check, advice, summary, why_now, impact, decision_note"),
@@ -33,6 +33,24 @@ export async function recomputeLessons(by = "systeem") {
       label: (list.length > 1 ? `${e.family_title || e.description} (${list.length} meetpunten, telt als één experiment)` : `${e.query ? `"${e.query}"` : e.page || e.advice_key}: ${e.description}`).slice(0, 160),
     }
   })
+  // Metingen zonder oordeel tellen half mee als de eindmeting genoeg data had (zie measurementOutcome).
+  // Een familie telt als één meting, pas als alle meetpunten een eindmeting hebben.
+  const finalReport = (e: any) => (e.result_56d?.report?.final ? e.result_56d.report : e.result_28d?.report?.final ? e.result_28d.report : null)
+  const metingen = (exps || []).filter(e => e.kind === "meting" && !VALIDATION_METRICS.has(e.baseline?.successMetric) && !["conversie", "geen"].includes(e.baseline?.successMetric))
+  const metFamilies = new Map<string, typeof metingen>()
+  for (const e of metingen) metFamilies.set(e.family_id || e.id, [...(metFamilies.get(e.family_id || e.id) || []), e])
+  for (const list of metFamilies.values()) {
+    const outs = list.map(e => (finalReport(e) ? measurementOutcome(finalReport(e)) ?? "onvoldoende_data" : null)) as (Outcome | null)[]
+    const o = familyOutcome(outs)
+    const outcome = o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? o : null
+    if (!outcome) continue
+    const e = list[0], s: any = snap.get(e.advice_key) || {}
+    experiments.push({
+      outcome, weight: METING_WEIGHT,
+      features: featuresOf({ kind: s.kind, intent: s.intent, position: s.metrics?.position ?? null, page: e.page || s.page || s.conversions?.page || null, action: `${e.description || ""} ${s.action || ""}` }),
+      label: `${list.length > 1 ? `${e.family_title || e.description} (${list.length} meetpunten)` : `${e.query ? `"${e.query}"` : e.page || e.advice_key}: ${e.description}`} · meting, telt half`.slice(0, 160),
+    })
+  }
   const decisions: DecisionFact[] = (statuses || []).filter(s => s.snapshot?.kind).map(s => ({ kind: s.snapshot.kind, intent: s.snapshot.intent, status: s.status, note: s.note }))
   // Bijgewerkte bestaande pagina's met een afgeronde voor/na-meting tellen mee als meting van de route "inhoud"
   for (const i of ideas || []) {

@@ -11,6 +11,7 @@ import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIG
 import { CHANGE_TYPES, changeTypesOf, OUTCOME_META, type Outcome } from "@/lib/experiment"
 import { trend } from "@/lib/trend"
 import { TrendValue } from "./TrendValue"
+import { measurementOutcome } from "@/lib/learning"
 import type { Experiment } from "@/lib/types"
 
 const LEVEL: Record<string, "success" | "warning" | "neutral"> = { hoog: "success", redelijk: "neutral", laag: "warning" }
@@ -246,7 +247,8 @@ function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
   const verdict = kind === "meting" ? "Gemeten zonder oordeel: dit was geen zuiver experiment, dus er is geen geslaagd of niet geslaagd."
     : kind === "validatie" ? "Validatie: gecontroleerd of de technische oplossing werkt."
     : o && OUTCOME_META[o] ? `${OUTCOME_META[o].label}. ${OUTCOME_META[o].text}` : `${SIGNAL[r.effect].label}.`
-  const learn = kind !== "experiment" ? "Telt niet mee bij het leren: alleen zuivere experimenten met genoeg data verschuiven de adviezen."
+  const learn = kind === "meting" ? (measurementOutcome(r) ? "Telt voor de helft mee bij het leren: geen zuiver experiment, maar wel genoeg data (minimaal 100 vertoningen per 28 dagen vóór en na), betrouwbaar genoeg en zonder andere aanpassing in dezelfde periode." : "Telt niet mee bij het leren: te weinig data (minder dan 100 vertoningen per 28 dagen vóór of na), te onbetrouwbaar of beïnvloed door een andere aanpassing.")
+    : kind !== "experiment" ? "Telt niet mee bij het leren: een validatie controleert techniek, geen SEO-effect."
     : o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? `Telt mee bij het leren over dit soort aanpassing${o === "onduidelijk" ? " (als half mislukt)" : ""}.`
     : "Telt niet mee bij het leren, zodat een onbetrouwbare uitkomst geen adviezen verschuift."
   return (

@@ -145,7 +145,21 @@ const factorNl = (f: number) => f.toFixed(2).replace(/0$/, "").replace(".", ",")
 
 // ── Berekening ──────────────────────────────────────────────────────────────
 
-export interface ExperimentFact { outcome: "succesvol" | "niet_succesvol" | "onduidelijk" | null; features: Features; label: string }
+export interface ExperimentFact { outcome: "succesvol" | "niet_succesvol" | "onduidelijk" | null; features: Features; label: string
+  weight?: number   // 1 = zuiver experiment; METING_WEIGHT = meting zonder oordeel die wel genoeg data had
+}
+
+// Metingen (geen zuiver experiment) tellen voor de helft mee, maar alleen met een eindmeting die genoeg
+// zegt: genoeg vertoningen vóór én na (minimaal 100 per 28 dagen), betrouwbaarheid minstens redelijk en
+// geen andere aanpassing aan dezelfde pagina in de meetperiode. Positief = geslaagd, negatief = niet
+// geslaagd, geen duidelijke verandering = onduidelijk.
+export const METING_WEIGHT = 0.5
+export function measurementOutcome(rep: { final?: boolean; effect?: string; reliability?: { level?: string }; influencedBy?: string[] } | null | undefined): ExperimentFact["outcome"] {
+  if (!rep?.final || !rep.effect || rep.effect === "onvoldoende") return null
+  if (!rep.reliability?.level || rep.reliability.level === "laag") return null
+  if (rep.influencedBy?.length) return null
+  return rep.effect === "positief" ? "succesvol" : rep.effect === "negatief" ? "niet_succesvol" : "onduidelijk"
+}
 export interface DecisionFact { kind: string; intent?: string; status: string; note?: string | null }
 export interface ContentFact { id?: string; title?: string; service: string | null; origin: string; status: string; tags: string[]; format?: string | null; clicks30?: number | null
   alreadyOnSite?: boolean  // afgewezen omdat het al op de site staat: zegt niets over het onderwerp zelf
@@ -177,9 +191,11 @@ export function computeLessons(input: { experiments: ExperimentFact[]; decisions
   // 1. Metingen: elke afgeronde meting telt mee voor de route (soort aanpassing) die is gekozen.
   //    "Geen duidelijk effect" telt als half mislukt.
   const done = input.experiments.filter(e => e.outcome === "succesvol" || e.outcome === "niet_succesvol" || e.outcome === "onduidelijk")
-  const weight = (e: ExperimentFact) => (e.outcome === "onduidelijk" ? 0.5 : 1)
+  // Gewicht: een meting zonder oordeel telt half; "geen duidelijk effect" telt als half mislukt
+  const w = (e: ExperimentFact) => e.weight ?? 1
+  const weight = (e: ExperimentFact) => w(e) * (e.outcome === "onduidelijk" ? 0.5 : 1)
   const decidedN = done.reduce((s, e) => s + weight(e), 0)
-  const totalSuccess = done.filter(e => e.outcome === "succesvol").length
+  const totalSuccess = done.filter(e => e.outcome === "succesvol").reduce((s, e) => s + w(e), 0)
   const baseline = decidedN >= 8 ? totalSuccess / decidedN : 0.5
   // Per route; per route en paginasoort of positie pas als die combinatie minstens twee keer voorkwam
   const dims: [(keyof Features)[], number][] = [[["action"], 1], [["action", "pageType"], 2], [["action", "pos"], 2]]
@@ -196,7 +212,8 @@ export function computeLessons(input: { experiments: ExperimentFact[]; decisions
       const fail = list.filter(e => e.outcome === "niet_succesvol").length
       const unclear = list.filter(e => e.outcome === "onduidelijk").length
       const n = list.reduce((s, e) => s + weight(e), 0)
-      const { post, factor } = updatedFactor(success, n, baseline)
+      const metingen = list.filter(e => (e.weight ?? 1) < 1).length
+      const { post, factor } = updatedFactor(list.filter(e => e.outcome === "succesvol").reduce((s, e) => s + w(e), 0), n, baseline)
       if (Math.abs(factor - 1) < 0.03) continue
       const match = Object.fromEntries(k.split("|").map(p => p.split("="))) as LessonMatch
       const confidence = list.length >= 6 ? "hoog" : list.length >= 3 ? "middel" : "laag"
@@ -204,7 +221,7 @@ export function computeLessons(input: { experiments: ExperimentFact[]; decisions
       out.push({
         key: `meting|${k}`, source: "meting",
         title: `${describeMatch(match)} ${good ? (list.length === 1 ? "werkten hier één keer" : "werken tot nu toe goed") : (list.length === 1 ? "werkten hier één keer niet" : "leveren tot nu toe weinig op")}`,
-        conclusion: `${success} geslaagd, ${fail} niet geslaagd${unclear ? `, ${unclear} zonder duidelijk effect` : ""} (${list.length} ${list.length === 1 ? "meting" : "metingen"}). Verwachte slagingskans nu ${pctNl(post)}, tegen ${pctNl(baseline)} ${decidedN >= 8 ? "gemiddeld" : "als neutrale start"}.${list.length < 3 ? " Nog weinig bewijs: het effect is daarom klein en groeit als volgende resultaten dit bevestigen." : ""}`,
+        conclusion: `${success} geslaagd, ${fail} niet geslaagd${unclear ? `, ${unclear} zonder duidelijk effect` : ""} (${list.length} ${list.length === 1 ? "meting" : "metingen"}${metingen ? `, waarvan ${metingen} ${metingen === 1 ? "meting" : "metingen"} zonder experiment die half meetelt` : ""}). Verwachte slagingskans nu ${pctNl(post)}, tegen ${pctNl(baseline)} ${decidedN >= 8 ? "gemiddeld" : "als neutrale start"}.${list.length < 3 ? " Nog weinig bewijs: het effect is daarom klein en groeit als volgende resultaten dit bevestigen." : ""}`,
         evidence: { n: list.length, success, fail, rate: post, baseline, examples: list.slice(0, 6).map(e => e.label) },
         confidence,
         effect: {

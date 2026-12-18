@@ -72,3 +72,24 @@ test("VvE en appartementseigenaren worden herkend als verkeerde doelgroep", () =
   const l = learnFromFeedback([rejected("a", "VvE artikel over zonnepanelen?", ["past niet bij Gijs"], "Het onderwerp richt zich op appartementseigenaren en VvE's.")])
   assert.ok(l.reasons.has("doelgroep"))
 })
+
+import { computeLessons, measurementOutcome, METING_WEIGHT } from "../../lib/learning"
+
+test("meting telt alleen mee met een betrouwbare eindmeting met genoeg data", () => {
+  const rep = (o: any) => ({ final: true, effect: "positief", reliability: { level: "redelijk" }, influencedBy: [], ...o })
+  assert.equal(measurementOutcome(rep({})), "succesvol")
+  assert.equal(measurementOutcome(rep({ effect: "negatief" })), "niet_succesvol")
+  assert.equal(measurementOutcome(rep({ effect: "neutraal" })), "onduidelijk")
+  assert.equal(measurementOutcome(rep({ effect: "onvoldoende" })), null)
+  assert.equal(measurementOutcome(rep({ reliability: { level: "laag" } })), null)
+  assert.equal(measurementOutcome(rep({ influencedBy: ["titel aangepast"] })), null)
+  assert.equal(measurementOutcome(rep({ final: false })), null)
+})
+
+test("een meting weegt half zo zwaar als een experiment", () => {
+  const f = { action: "titel-meta" } as any
+  const exp = computeLessons({ experiments: [{ outcome: "succesvol", features: f, label: "a" }], decisions: [], content: [] })
+  const met = computeLessons({ experiments: [{ outcome: "succesvol", features: f, label: "a", weight: METING_WEIGHT }], decisions: [], content: [] })
+  const fx = (l: any[]) => l.find(x => x.key === "meting|action=titel-meta")?.effect?.factor ?? 1
+  assert.ok(fx(exp) > fx(met) && fx(met) >= 1)
+})

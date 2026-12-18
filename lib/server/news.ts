@@ -5,6 +5,7 @@ import { addDaysIso, FINAL_DAY, measureDate, SIGNAL, type Report } from "@/lib/m
 import { OUTCOME_META as EXP_OUTCOME } from "@/lib/experiment"
 import { articleDone, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, type ArticleKey } from "@/lib/content/plan"
 import { compare, judgeUpdate, OUTCOME_META as UPDATE_OUTCOME, updateMeasureDate, updateNeeds56, type UpdateMeasure } from "@/lib/content/update"
+import { measurementOutcome } from "@/lib/learning"
 import { FIRST_USE_DAYS, NEWS_LESSONS_KEY, WINDOW_DAYS, type News, type NewsFigure, type NewsItem, type NewsLesson, type NewsLogEntry } from "@/lib/news"
 
 const DAY = 86400000
@@ -51,7 +52,10 @@ export function seoItems(exps: any[], lessons: LessonRow[], since: string): News
       // Wat is er geleerd?
       let learned: NewsItem["learned"]
       if (kind !== "experiment") {
-        learned = { text: `Dit is een ${KIND_LABEL[kind]?.toLowerCase() || kind}: die telt bewust niet mee bij het leren, omdat het geen zuivere test van een SEO-aanpassing is. De cijfers blijven wel zichtbaar.`, lessons: [] }
+        learned = { text: kind === "meting"
+          ? (finalRep ? (measurementOutcome(rep) ? "Dit is een meting zonder oordeel met genoeg data: die telt voor de helft mee bij het leren over dit soort aanpassing." : "Dit is een meting zonder oordeel, maar met te weinig data of een andere aanpassing in dezelfde periode: die telt niet mee bij het leren.")
+            : waitText("deze meting", measureDate(e.changed_at, rep?.extend ? 56 : FINAL_DAY)) + " Een meting telt dan voor de helft mee, als er genoeg data is.")
+          : `Dit is een ${KIND_LABEL[kind]?.toLowerCase() || kind}: die telt bewust niet mee bij het leren, omdat het geen zuivere test van een SEO-aanpassing is. De cijfers blijven wel zichtbaar.`, lessons: [] }
       } else if (!finalRep) {
         learned = { text: waitText("dit experiment", measureDate(e.changed_at, rep?.extend ? 56 : FINAL_DAY)), lessons: [] }
       } else if (r.evidence === "te weinig data" || e.outcome === "onvoldoende_data" || e.outcome === "ongeldig" || e.outcome === "beinvloed") {

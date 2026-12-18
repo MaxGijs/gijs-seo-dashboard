@@ -91,7 +91,7 @@ export default function LearnedView() {
 
       {!data ? <Skeleton height={160} /> : (
         <>
-          <Section id="bewezen" title="Bewezen lessen uit experimenten" sub="Alleen uit afgeronde experimenten met genoeg data. Validaties en metingen zonder oordeel tellen niet mee; een experimentfamilie telt als één experiment." icon={<FlaskConical aria-hidden />}>
+          <Section id="bewezen" title="Bewezen lessen uit experimenten" sub="Uit afgeronde experimenten met genoeg data. Metingen zonder oordeel tellen voor de helft mee als ze genoeg data hadden (minimaal 100 vertoningen per 28 dagen vóór én na, betrouwbaarheid minstens redelijk, geen andere aanpassing ertussen). Validaties tellen niet mee; een familie telt als één." icon={<FlaskConical aria-hidden />}>
             {proven.length ? proven.map(card) : <p className="muted small">Nog geen. Een bewezen les ontstaat pas uit afgeronde experimenten: na de eindmeting (28 dagen, of 56 bij verlenging), met minstens 100 vertoningen. Tot die tijd beïnvloeden alleen jullie voorkeuren de volgorde.</p>}
           </Section>
 
