@@ -30,6 +30,7 @@ import {
   unitNext, unitOutcome, unitPages, unitQueries, unitsOf, unitSignal, unitStatus, type Unit,
 } from "@/components/views/ExperimentsView"
 import { cn } from "@/lib/utils"
+import { measuredPages, type MeasuredPage, type MeasureKind } from "@/lib/measuredPages"
 import { DataTable } from "../ui/data-table"
 import { StatStrip, type Stat } from "../ui/stat-strip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
@@ -364,23 +365,79 @@ function ContentTab() {
   )
 }
 
+// ── Pagina's in meting ─────────────────────────────────────────────────────
+
+const KIND_TXT: Record<MeasureKind, string> = { seo: "SEO-meting", pagina: "Bijgewerkte pagina", artikel: "Nieuw artikel" }
+
+function PagesTab() {
+  const { loading, experiments, contentTries } = useWorkspace()
+  const { ideas } = useContentIdeas()
+  const [q, setQ] = useState("")
+  const rows = useMemo(() => measuredPages(experiments, contentTries, ideas || []), [experiments, contentTries, ideas])
+  const n = normalize(q).trim()
+  const shown = n ? rows.filter(r => normalize(`${r.page} ${r.items.map(i => i.title).join(" ")}`).includes(n)) : rows
+  const blocked = rows.filter(r => r.blockedUntil).length
+  const columns = useMemo<ColumnDef<MeasuredPage, any>[]>(() => [
+    { id: "pagina", header: "Pagina", cell: ({ row: { original: r } }) => (
+      <span className="flex flex-col gap-0.5">
+        <b className="font-semibold break-all text-heading">{r.page}</b>
+        {placeOf(r.page) && <span className="text-xs text-subtle">{placeOf(r.page)}</span>}
+      </span>
+    ) },
+    { id: "wat", header: "Wat wordt gemeten", meta: { label: "Wat wordt gemeten", phone: "compact", className: "w-[38%]" }, cell: ({ row: { original: r } }) => (
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {r.items.map(i => (
+          <li key={i.key} className="flex flex-col">
+            <span className="text-xs font-semibold text-muted">{KIND_TXT[i.kind]} <span className="font-normal text-subtle">· sinds {dateShort(i.since)}</span></span>
+            <span className="line-clamp-2">{i.title}</span>
+          </li>
+        ))}
+      </ul>
+    ) },
+    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[130px]" }, cell: ({ row: { original: r } }) => (r.next ? <span className="whitespace-nowrap tabular-nums">{dateShort(r.next)}</span> : <None />) },
+    { id: "klaar", header: "Meting klaar rond", meta: { priority: 2, label: "Klaar rond", className: "w-[200px]" }, cell: ({ row: { original: r } }) => (
+      <span className="flex flex-col">
+        <span className="whitespace-nowrap tabular-nums">{dateShort(r.end)}</span>
+        {r.blockedUntil && <span className="text-xs text-subtle">Nieuwe SEO-kans pas na {dateShort(r.blockedUntil)}</span>}
+      </span>
+    ) },
+  ], [])
+  if (loading) return <div className="flex flex-col gap-3"><Skeleton height={84} /><Skeleton height={240} /></div>
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <label className="relative min-w-0 flex-1">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Zoek een pagina" aria-label="Zoek een pagina die gemeten wordt" className={cn(control, "w-full pl-9")} />
+        </label>
+        <InfoTip label="Wat staat hier?" content={<>Elke pagina waarop nu een meting loopt: een SEO-aanpassing, een bijgewerkte pagina of een nieuw artikel. Zolang er een SEO- of contentmeting loopt, kun je voor die pagina geen nieuwe SEO-kans toevoegen; anders weet je niet welke aanpassing het effect gaf. Gesorteerd op wanneer de meting klaar is.</>} />
+      </div>
+      <p className="text-[13px] text-muted">{rows.length} {rows.length === 1 ? "pagina wordt" : "pagina's worden"} nu gemeten{blocked ? `; op ${blocked} daarvan kan voorlopig geen nieuwe SEO-kans bij` : ""}.</p>
+      {shown.length ? <DataTable label="Pagina's in meting" data={shown} columns={columns} getRowId={r => r.page} />
+        : <p className="rounded-panel border border-line bg-card px-5 py-4 text-[13px] text-muted">{rows.length ? `Geen pagina gevonden voor "${q.trim()}".` : "Er worden nu geen pagina's gemeten."}</p>}
+    </div>
+  )
+}
+
 // ── Pagina ─────────────────────────────────────────────────────────────────
 
 export default function ExperimentsV2() {
   const router = useRouter()
   const params = useSearchParams()
-  const tab = params.get("tab") === "content" ? "content" : "seo"
+  const tab = params.get("tab") === "content" ? "content" : params.get("tab") === "paginas" ? "paginas" : "seo"
   return (
     <div className="v2 font-sans text-ink">
       {/* Geen statusregel onder de titel: de kerncijfers staan direct eronder in de filterstrook */}
       <PageHeader title="Experimenten" />
-      <Tabs value={tab} onValueChange={v => router.replace(v === "content" ? "/experimenten?tab=content" : "/experimenten", { scroll: false })} className="gap-5">
-        <TabsList aria-label="SEO of content">
+      <Tabs value={tab} onValueChange={v => router.replace(v === "seo" ? "/experimenten" : `/experimenten?tab=${v}`, { scroll: false })} className="gap-5">
+        <TabsList aria-label="SEO, content of pagina's">
           <TabsTrigger value="seo">SEO</TabsTrigger>
           <TabsTrigger value="content">Content</TabsTrigger>
+          <TabsTrigger value="paginas">Pagina&apos;s in meting</TabsTrigger>
         </TabsList>
         <TabsContent value="seo">{tab === "seo" && <SeoTab />}</TabsContent>
         <TabsContent value="content">{tab === "content" && <ContentTab />}</TabsContent>
+        <TabsContent value="paginas">{tab === "paginas" && <PagesTab />}</TabsContent>
       </Tabs>
     </div>
   )
