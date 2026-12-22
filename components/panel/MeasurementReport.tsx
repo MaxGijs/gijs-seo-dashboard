@@ -7,13 +7,13 @@
 import { useState } from "react"
 import { Badge } from "@/components/ui"
 import { dateShort, num, pct, pos } from "@/lib/format"
-import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, withResult, type Report, type Row } from "@/lib/measureLogic"
+import { CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, withResult, type Report, type Row } from "@/lib/measureLogic"
 import { CHANGE_TYPES, changeTypesOf, OUTCOME_META, type Outcome } from "@/lib/experiment"
 import { trend } from "@/lib/trend"
 import { TrendValue } from "./TrendValue"
 import { measurementOutcome } from "@/lib/learning"
 import { CERTAINTY_LABEL, learnOutcome, RESULT, summarizeResults } from "@/lib/effects"
-import { explainReport, isMain, QUERY_TEXT, queryState } from "@/lib/explain"
+import { explainReport, isMain, plainAdvice, plainHeadline, QUERY_TEXT, queryState } from "@/lib/explain"
 import { CertaintyWhy, MeasuredFacts, NextMeasure, WhyOutcome } from "./MeasureExplain"
 import type { Experiment } from "@/lib/types"
 
@@ -111,10 +111,10 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
           {r.provisional && <span className="subtle small">voorlopig, dag {r.day}</span>}
         </div>
       )}
-      <p className={`mr-headline result-${RESULT[r.result!.key].tone}`}>{r.provisional && r.status !== "wacht" ? `Tussenstand na ${r.day} dagen: ${RESULT[r.result!.key].label.toLowerCase()}` : r.headline}</p>
+      <p className={`mr-headline result-${RESULT[r.result!.key].tone}`}>{plainHeadline(r)}</p>
       <p className="mr-expl subtle">{x.intro}</p>
       <p className="mr-expl">{r.explanation.replace(/^Voorlopig resultaat na \d+ dagen, geen conclusie\. /, "Dit is nog geen eindoordeel. ")}</p>
-      <p className="mr-next"><b>Wat moet je nu doen? {ADVICE[r.advice]}.</b> {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
+      <p className="mr-next"><b>Wat moet je nu doen? {plainAdvice(r).label}.</b> {plainAdvice(r).text}</p>
       <WhyOutcome x={x} />
       {r.rows.length > 0 && (
         <div className="table-wrap">

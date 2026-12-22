@@ -1,7 +1,7 @@
 "use client"
 
-import { splitCertainty } from "@/lib/explain"
-import { CertaintyWhy, MeasuredFacts } from "@/components/panel/MeasureExplain"
+import { explainUpdate } from "@/lib/explain"
+import { CertaintyWhy, MeasuredFacts, NextMeasure, WhyOutcome } from "@/components/panel/MeasureExplain"
 import PageBehavior from "@/components/panel/PageBehavior"
 import Attachments from "@/components/Attachments"
 import ContentMergeSection from "./ContentMergeSection"
@@ -12,7 +12,7 @@ import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, suggestGoal, suggestThreshold, thin, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
 import { articleVerdict } from "@/lib/content/verdict"
-import { compare, isPageUpdate, judgeUpdate, nextMilestone, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, updateEvidence, updateLabel, type UpdateJudgement, type UpdatePoint } from "@/lib/content/update"
+import { compare, isPageUpdate, judgeUpdate, nextMilestone, UPDATE_MILESTONES, updateNeeds56, updateEvidence, updateLabel, type UpdateJudgement, type UpdatePoint } from "@/lib/content/update"
 import { ownerName } from "@/components/OwnerSelect"
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { AlertTriangle, BarChart3, Check, ClipboardCheck, Copy, ExternalLink, FileText, Gauge, HelpCircle, Lightbulb, MessageSquareText, Newspaper, PenLine, Send, Sparkles, StickyNote, Trash2, X, ArrowLeft, Pencil } from "lucide-react"
@@ -890,7 +890,7 @@ function MomentPicker<K extends string>({ options, value, onChange }: { options:
 function updateConclusion(j: UpdateJudgement): Conclusion {
   const r = RESULT[j.result!.key]
   const learn = updateEvidence(j) === "telt mee" ? "Deze uitkomst telt mee in de lessen." : "Deze uitkomst telt niet mee in de lessen."
-  return { day: j.at!, verdict: r.label, facts: j.reasons, meaning: `${r.meaning} ${learn}`, next: r.next, tone: r.tone, certainty: j.result!.key === "geen-data" ? undefined : j.result!.certainty }
+  return { day: j.at!, verdict: r.label, facts: [], meaning: `${r.meaning} ${learn}`, next: r.next, tone: r.tone, certainty: j.result!.key === "geen-data" ? undefined : j.result!.certainty }
 }
 
 // Resultaat van een bijgewerkte pagina: dezelfde pagina vóór en na, gecorrigeerd voor de hele site
@@ -922,31 +922,33 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
   const vc = narrow ? cols.filter(c => c.d === (focusCol ?? lastCol)) : cols
   const label = !m?.baseline ? "Nulmeting volgt" : j?.result ? updateLabel(j) : "Meting loopt"
   const tone = j?.result ? RESULT[j.result.key].tone : "neutral"
+  const x = m && j ? explainUpdate(m, j, next) : null
   return (
     <>
       <div className={`verdict-box tone-${tone}`}>
-        <p className="verdict-label">Werkte de aanpassing? <b>{label}</b>{j?.result && j.result.key !== "geen-data" ? <span className="subtle" title={j.result.certaintyReasons.join("; ")}> · {CERTAINTY_LABEL[j.result.certainty]}</span> : null}{j?.at ? <span className="subtle"> · na {j.at} dagen{j.final ? "" : m && updateNeeds56(m) ? " (te weinig data: verlengd tot 56 dagen)" : " (eindoordeel na 28 dagen)"}</span> : null}</p>
-        {j?.reasons.length ? <ul>{j.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
-          : <p>{next && changedAt ? `Eerste meting op ${dateNl(next.date)} (${next.days} dagen na de aanpassing). ` : ""}Een bijgewerkte pagina meten we als experiment: dezelfde pagina vóór en na, niet vergeleken met nieuwe artikelen.</p>}
+        <p className="verdict-label">Werkte de aanpassing? <b>{label}</b>{j?.result && j.result.key !== "geen-data" ? <span className="subtle"> · {CERTAINTY_LABEL[j.result.certainty]}</span> : null}{j?.at ? <span className="subtle"> · na {j.at} dagen{j.final ? "" : m && updateNeeds56(m) ? " (te weinig gegevens: we meten door tot 56 dagen)" : " (eindoordeel na 28 dagen)"}</span> : null}</p>
+        {j?.result ? <p>{RESULT[j.result.key].meaning}{j.final ? "" : " Laat de pagina liever ongemoeid tot het eindoordeel."}</p>
+          : <p>{next && changedAt ? `Eerste meting op ${dateNl(next.date)} (${next.days} dagen na de aanpassing). ` : ""}We vergelijken dezelfde pagina vóór en na de aanpassing.</p>}
       </div>
+      {x && <WhyOutcome x={x} />}
       <div ref={wrap}>
       {b && narrow && cols.length > 1 && <MomentPicker options={vc.map(c => ({ key: String(c.d), label: `Na ${c.d} d`, measured: !!c.p }))} value={String(focusCol ?? lastCol)} onChange={k => setFocusCol(Number(k))} />}
       {b && (
         <table className="ptable results-table">
           <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{vc.map(c => <PointHead key={c.d} days={c.d} window={c.p?.window} due={c.p ? null : dueOf(c.d)} />)}</tr></thead>
           <tbody>
-            <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
+            <tr className="rt-group"><th colSpan={5}>In Google, op de zoekwoorden van deze aanpassing</th></tr>
             <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const c = cmp(p)!, ok = c.qImpBefore >= POSITION_MIN && p.queries.impressions >= POSITION_MIN; return T(ok ? trend(c.qPosBefore, c.qPosAfter, "positie") : null, <b title={ok ? undefined : "Te weinig vertoningen om de positie mee te laten tellen"}>{p.queries.position ? pos(p.queries.position) : "—"}</b>) }, p => p.queries.position || null, "position")}</Fragment>)}</tr>
             <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)), p => cmp(p)!.qImpAfter)}</Fragment>)}</tr>
-            <tr className="rt-group"><th colSpan={5}>Google: de hele pagina</th></tr>
+            <tr className="rt-group"><th colSpan={5}>In Google, de hele pagina</th></tr>
             <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>), p => cmp(p)!.clicksAfter, "dec1")}</Fragment>)}</tr>
             <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.impressions, cmp(p)!.impAfter), num(cmp(p)!.impAfter)), p => cmp(p)!.impAfter)}</Fragment>)}</tr>
             {cols.some(c => c.p?.detail?.same?.n) && <tr><th scope="row">Positie op dezelfde zoekopdrachten</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const x = p.detail?.same; return x?.n ? <span title={`${x.n} zoekopdrachten: ${x.better} beter, ${x.worse} slechter`}>{pos(x.before)} → {T(x.impBefore >= POSITION_MIN && x.impAfter >= POSITION_MIN ? trend(x.before, x.after, "positie") : null, <b>{pos(x.after)}</b>)}</span> : "—" })}</Fragment>)}</tr>}
             {cols.some(c => c.p?.detail?.control) && <tr><th scope="row">Niet-aangepaste pagina&apos;s</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const x = p.detail?.control; return x ? <span title={`${x.pages} pagina's`}>{x.ratio >= 1 ? "+" : ""}{Math.round((x.ratio - 1) * 100)}%</span> : "—" })}</Fragment>)}</tr>}
-            <tr><th scope="row">Hele site t.o.v. ervóór</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.growth ? `${p.growth >= 1 ? "+" : ""}${Math.round((p.growth - 1) * 100)}%` : "—"))}</Fragment>)}</tr>
-            <tr className="rt-group"><th colSpan={5}>Bezoekers (GA4, ter informatie)</th></tr>
+            <tr><th scope="row">Groei van de hele site</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.growth ? `${p.growth >= 1 ? "+" : ""}${Math.round((p.growth - 1) * 100)}%` : "—"))}</Fragment>)}</tr>
+            <tr className="rt-group"><th colSpan={5}>Bezoekers op de website (telt niet mee in de uitkomst, aanvragen wel)</th></tr>
             <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? T(trend(b.ga4?.views, Math.round(p.ga4.views * 28 / p.window.days)), num(Math.round(p.ga4.views * 28 / p.window.days))) : "—"), p => (p.ga4 ? Math.round(p.ga4.views * 28 / p.window.days) : null))}</Fragment>)}</tr>
-            <tr><th scope="row">Energiescanaanvragen via de pagina <span className="subtle">(lead_created, geteld, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (leads(p.ga4) === null ? "—" : T(trend(leads(b.ga4), leads(p.ga4)), leads(p.ga4))), p => leads(p.ga4))}</Fragment>)}</tr>
+            <tr><th scope="row">Energiescanaanvragen via de pagina <span className="subtle">(echt aantal, niet omgerekend)</span></th><td className="num">{leads(b.ga4) ?? "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (leads(p.ga4) === null ? "—" : T(trend(leads(b.ga4), leads(p.ga4)), leads(p.ga4))), p => leads(p.ga4))}</Fragment>)}</tr>
           </tbody>
         </table>
       )}
@@ -956,11 +958,13 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
         <MeasuredFacts facts={[
           { label: "Pagina", text: m?.page || idea.target_page || "de pagina" },
           ...(m?.queries.length ? [{ label: "Zoekwoorden", text: `${m.queries.slice(0, 5).map(q => `“${q}”`).join(", ")}${m.queries.length > 5 ? ` en nog ${m.queries.length - 5}` : ""}` }] : []),
-          { label: "Periode", text: "Ervóór is de 28 dagen vóór de aanpassing. Na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen." },
-          { label: "Cijfers", text: "Vertoningen, klikken en positie uit Google Search Console, bezoekers en aanvragen uit GA4. Klikken en vertoningen zijn omgerekend naar 28 dagen." },
-          { label: "Wanneer telt het?", text: UPDATE_RULE },
+          { label: "Periode", text: "Ervóór is de 28 dagen vóór de aanpassing. Na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen. Kortere perioden zijn omgerekend naar 28 dagen, zodat je ze eerlijk kunt vergelijken." },
+          { label: "Vertoningen", text: "Hoe vaak de pagina in de zoekresultaten van Google stond." },
+          { label: "Klikken", text: "Hoe vaak iemand vanuit Google op de pagina klikte." },
+          { label: "Positie", text: "De plek in Google. Plek 1 is bovenaan en er staan er ongeveer 10 op een pagina. Een lager getal is dus beter." },
+          { label: "Bron", text: "Google Search Console (zoeken) en Google Analytics (bezoekers en aanvragen)." },
         ]} />
-        {j?.result && <CertaintyWhy certainty={j.result.certainty} parts={splitCertainty(j.result.certaintyReasons)} />}
+        {x && j?.result && <div className="mx-stack"><NextMeasure lines={x.next} /><CertaintyWhy certainty={j.result.certainty} parts={x.certainty} /></div>}
       </div>
     </>
   )

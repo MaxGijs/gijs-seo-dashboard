@@ -2,6 +2,7 @@
 // en hoe zeker het is. Puur en getest; verandert niets aan de uitkomst zelf (die komt uit lib/effects.ts).
 // Alle aantallen zijn de echt getelde aantallen uit de meetperiode, dezelfde als in de tabel.
 import { positionStep } from "./measure"
+import { compare, type UpdateJudgement, type UpdateMeasure } from "./content/update"
 import { POSITION_MIN, QUERY_COUNT_MIN, RESULT, type EffectResult } from "./effects"
 import { addDaysIso, CRAWL_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, minFor, windowsFor, type Crawl, type QueryPoint, type Report, type Scoped } from "./measureLogic"
 
@@ -35,8 +36,8 @@ export interface Explanation { intro: string; up: string[]; down: string[]; flat
 type ExpLike = { changed_at: string; outcome?: string | null; result_7d?: any; result_14d?: any; result_28d?: any; result_56d?: any }
 
 // Waarom deze cijfers samen tot deze uitkomst leiden
-function because(r: Report): string {
-  const res = r.result as EffectResult, first = res.reasons[0] || ""
+function because(res: EffectResult, thin: string): string {
+  const first = res.reasons[0] || ""
   switch (res.key) {
     case "aanvragen": return "Aanvragen tellen het zwaarst. Die namen duidelijk toe, dus dit is winst."
     case "bezoekers": return "Klikken wegen zwaarder dan positie en vertoningen. Die namen duidelijk toe, dus dit is winst."
@@ -45,8 +46,8 @@ function because(r: Report): string {
     case "gezien": case "publiek": case "verschoven": return `${first} ${RESULT[res.key].next}`
     case "wisselend": return "Er is vooruitgang en achteruitgang tegelijk. Daarom noemen we dit geen succes, maar ook geen mislukking."
     case "slechter": return "De achteruitgang is groter dan normaal schommelt, en er staat geen sterke groei tegenover. Daarom telt dit als verlies."
-    case "geen-data": return r.status === "wacht" ? "Google heeft de nieuwe versie nog niet bekeken. Zolang dat zo is, zeggen de cijfers niets over je aanpassing." : `Er zijn minstens ${minFor(r.day)} vertoningen nodig vóór én na de aanpassing. Die zijn er nog niet, dus een oordeel zou toeval zijn.`
-    default: return "Geen van de verschillen is groot genoeg. We tellen iets pas als effect bij minstens 20% en 5 klikken per 28 dagen, 2 plaatsen en 15% positie, of 50% en 100 vertoningen per 28 dagen."
+    case "geen-data": return thin
+    default: return "Losse zoekopdrachten gaan altijd wat op en neer, maar alles bij elkaar verandert er te weinig om van een effect te spreken. Daarvoor is nodig: duidelijk meer of minder klikken (20% en 5 per 28 dagen), een andere positie (15% en 2 plaatsen) of veel meer vertoningen (50% en 100 per 28 dagen)."
   }
 }
 
@@ -90,6 +91,7 @@ export function splitCertainty(reasons: string[], extra: Partial<CertaintyParts>
     else if (t.startsWith("nog niet per zoekopdracht")) minus.push("De positie is een gemiddelde en nog niet per zoekopdracht vergeleken.")
     else if (t.startsWith("aanvragen zijn")) minus.push("Aanvragen per pagina zijn er weinig, dus één aanvraag maakt al veel verschil.")
     else if (t.startsWith("voorlopig")) minus.push("Dit is een tussenmeting; de eindmeting volgt nog.")
+    else if (t.startsWith("mogelijk ook van invloed: ")) minus.push(`Er speelde nog iets anders: ${t.slice(26).replace(/Provincie ([a-zë-]+) gelanceerd op (\d{4}-\d{2}-\d{2})/g, (_, n, d) => `de pagina's voor ${n.split("-").map((w: string) => w[0].toUpperCase() + w.slice(1)).join("-")} kwamen op ${ds(d)} online`)}.`)
     else minus.push(`${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? "" : "."}`)
   }
   return { plus: [...new Set(plus)], minus: [...new Set(minus)] }
@@ -165,7 +167,46 @@ export function explainReport(e: ExpLike, r: Report): Explanation {
   const many = (s?.pages?.length || 0) > 1
   const intro = `Op ${ds(e.changed_at)} ${many ? "zijn deze pagina's" : "is deze pagina"} aangepast. Hier zie je of ${many ? "ze" : "hij"} het daarna in Google beter ${many ? "doen" : "doet"} dan ervoor.`
   return {
-    intro, up, down, flat, so: because(r), measured, next,
+    intro, up, down, flat, so: because(r.result!, r.status === "wacht" ? "Google heeft de nieuwe versie nog niet bekeken. Zolang dat zo is, zeggen de cijfers niets over je aanpassing." : `Er zijn minstens ${minFor(r.day)} vertoningen nodig vóór én na de aanpassing. Die zijn er nog niet, dus een oordeel zou toeval zijn.`), measured, next,
     certainty: splitCertainty(r.result!.certaintyReasons, crawl?.late && !crawl.pending ? { minus: ["Google bekeek de nieuwe versie pas laat, dus een deel van de cijfers gaat over de oude versie."] } : {}),
   }
+}
+
+// Kop en advies zonder vaktaal
+export function plainHeadline(r: Report): string {
+  if (r.status === "wacht") return "Nog geen uitslag: Google heeft de nieuwe versie nog niet bekeken"
+  if (r.extend) return "Nog geen uitslag: te weinig gegevens, we meten langer door"
+  const l = RESULT[r.result!.key].label
+  return r.provisional ? `Tussenstand na ${r.day} dagen: ${l[0].toLowerCase()}${l.slice(1)}` : r.headline
+}
+const DO: Record<Report["advice"], string> = { behouden: "Zo laten", "verder meten": "Afwachten", onderzoeken: "Uitzoeken wat er speelt", "opnieuw optimaliseren": "Opnieuw verbeteren" }
+export function plainAdvice(r: Report): { label: string; text: string } {
+  if (r.extend) return { label: DO["verder meten"], text: r.next.replace(/^Verder meten tot/, "We meten door tot") }
+  const t = r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]\s*/i, "")
+  return { label: DO[r.advice], text: t ? t[0].toUpperCase() + t.slice(1) : "" }
+}
+
+// Dezelfde uitleg bij een bijgewerkte pagina (contentmeting). Hier zijn de aantallen omgerekend naar 28 dagen
+// en gecorrigeerd voor de groei van de site; beide stappen staan er in woorden bij.
+export function explainUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">, j: UpdateJudgement, nextDate: { days: number; date: string } | null): Omit<Explanation, "intro" | "measured"> | null {
+  const p = j.at ? m.points[`d${j.at}`] : null
+  if (!m.baseline || !p || !j.result) return null
+  const c = compare(m.baseline, p), up: string[] = [], down: string[] = [], flat: string[] = []
+  const side = (b: number, a: number, min: number) => (a >= b * 1.2 && a - b >= min ? up : a <= b * 0.8 && b - a >= min ? down : flat)
+  const corr = c.impAfter !== c.impAfterRaw
+  const ctl = p.detail?.control
+  side(c.impBefore, c.impAfter, 1).push(corr
+    ? `De pagina was ${nl(c.impAfterRaw)} keer te zien in Google, eerst ${nl(c.impBefore)} keer. ${ctl ? "Pagina's die je niet hebt aangepast" : "De hele site"} ${c.impAfter < c.impAfterRaw ? `groeide${ctl ? "n" : ""} in die tijd ook. Zonder die groei` : `daalde${ctl ? "n" : ""} in die tijd juist. Zonder die daling`} blijft ${nl(c.impAfter)} over, en daarmee rekenen we.`
+    : `De pagina was ${nl(c.impAfter)} keer te zien in Google, eerst ${nl(c.impBefore)} keer.`)
+  side(c.clicksBefore, c.clicksAfter, 5).push(!c.clicksBefore && !c.clicksAfterRaw ? "Er is nog niet op de pagina geklikt, vóór en na de aanpassing niet." : `Er is ${pl(c.clicksAfter)} keer geklikt, eerst ${pl(c.clicksBefore)} keer${Math.abs(c.clicksAfter - c.clicksBefore) < 5 ? ": te klein verschil" : ""}.`)
+  const s = p.detail?.same
+  if (s?.n) {
+    if (s.impBefore < POSITION_MIN || s.impAfter < POSITION_MIN) flat.push("De positie telt niet mee: te weinig vertoningen op de zoekopdrachten waarop de pagina al stond.")
+    else { const st = positionStep(s.before); (s.after <= s.before - st ? up : s.after >= s.before + st ? down : flat).push(`Op dezelfde ${s.n} zoekopdrachten ging de pagina ${fromTo(s.before, s.after)}.`) }
+  } else if (p.page.position) flat.push(`De pagina staat gemiddeld op plek ${pl(p.page.position)}. Of dat beter is dan ervoor, vergelijken we vanaf de volgende meting per zoekopdracht.`)
+  const lead = (g: any) => (g && g.measurement === "ok" && typeof g.requests === "number" ? g.requests as number : null)
+  const lb = lead(m.baseline.ga4), la = lead(p.ga4)
+  if (lb !== null && la !== null) (j.result.key === "aanvragen" ? up : flat).push(`Er kwamen ${nl(la)} energiescanaanvragen via deze pagina, eerst ${nl(lb)}${j.result.key !== "aanvragen" && la !== lb ? ": te klein verschil" : ""}.`)
+  const next = j.final || !nextDate ? [] : [`Rond ${ds(nextDate.date)} volgt de meting na ${nextDate.days} dagen.${nextDate.days >= 28 ? " Dan komt het eindoordeel, als er genoeg vertoningen zijn." : ""}`, "De uitkomst kan daardoor nog veranderen."]
+  return { up, down, flat, so: because(j.result, "Er zijn nog te weinig vertoningen. Een oordeel zou nu toeval zijn."), next, certainty: splitCertainty(j.result.certaintyReasons) }
 }

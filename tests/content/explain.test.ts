@@ -41,3 +41,22 @@ test("zekerheid: voorlopig staat er één keer", () => {
   const c = splitCertainty(["voorlopig: pas 14 dagen gemeten", "voorlopig: de eindmeting volgt nog", "900 vertoningen vóór en 1200 erna, per 28 dagen"])
   assert.equal(c.minus.length, 1); assert.equal(c.plus.length, 1)
 })
+
+import { plainAdvice, plainHeadline } from "../../lib/explain"
+test("kop en advies zijn hele zinnen zonder vaktaal", () => {
+  assert.equal(plainHeadline(report), "Tussenstand na 14 dagen: wisselend beeld")
+  assert.equal(plainHeadline({ ...report, result: { ...report.result!, key: "hoger" } }), "Tussenstand na 14 dagen: hoger in Google")
+  assert.match(plainAdvice(report).text, /^Laat /)
+  assert.match(plainAdvice({ ...report, extend: true, next: "Verder meten tot rond 18 jan. Pas niets aan." }).text, /^We meten door tot rond 18 jan/)
+})
+
+import { explainUpdate } from "../../lib/explain"
+import { judgeUpdate } from "../../lib/content/update"
+test("bijgewerkte pagina: groei van de site staat uitgelegd bij het gecorrigeerde aantal", () => {
+  const snap = (i: number, c: number, p: number, days: number) => ({ window: { start: "2026-12-01", end: "2026-12-14", days }, page: { impressions: i, clicks: c, position: p }, queries: { impressions: 0, clicks: 0, position: null }, ga4: null })
+  const m = { baseline: snap(238, 1, 9, 28), queries: [], points: { d14: { ...snap(470, 1, 7.2, 14), growth: 2.1, confounders: ["Provincie utrecht gelanceerd op 2026-11-09"] } } } as any
+  const j = judgeUpdate(m), x = explainUpdate(m, j, { days: 28, date: "2026-12-31" })!
+  assert.ok([...x.up, ...x.flat].some(t => t.includes("940") && t.includes("448")))
+  assert.ok(x.certainty.minus.some(t => t.includes("Utrecht kwamen op 9 nov online")))
+  assert.match(x.next[0], /31 dec/)
+})

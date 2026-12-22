@@ -2101,7 +2101,7 @@ table .badge.tone-progress::before { background: var(--progress) !important; }
 .mx-group ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 5px; }
 .mx .mx-so { margin: 10px 0 4px; }
 .mx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 28px; margin-top: 4px; }
-.mx-stack { min-width: 0; }
+.mx-stack { min-width: 0; display: grid; gap: 8px; align-content: start; }
 .mx-facts { margin: 0; display: grid; gap: 6px; }
 .mx-facts div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
 .mx-facts dt { color: var(--text-subtle); font-weight: 600; }
