@@ -66,3 +66,10 @@ test("pagina veel zichtbaarder zonder kans-zoekwoorddata: geslaagd met nuance", 
   const k = judgeUpdate(m(snap(238, 1, 6.7, 0, null), snap(940, 1, 7.0, 0, null)))
   assert.equal(k.nuance, "veel meer zichtbaar")
 })
+
+test("genoeg data wordt geteld zonder groeicorrectie (site +150%)", () => {
+  const base = snap(174, 0, 34.8, 46, 50.1)
+  const p = { ...point(14, snap(162, 1, 28.1, 11, 16.2)), growth: 2.5 }
+  const j = judgeUpdate({ baseline: base, points: { d14: p }, queries: ["a"] } as any)
+  assert.equal(j.outcome, "succesvol")
+})
