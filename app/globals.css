@@ -2089,3 +2089,25 @@ table .badge[class*="tone-"] svg { display: none; }
 .conclusion-box.is-error { background: var(--error-bg); border-left-color: var(--error); }
 .conclusion-box .conclusion-title { color: var(--text-heading); }
 table .badge.tone-progress::before { background: var(--progress) !important; }
+
+/* Uitleg bij een meting: waarom, wat gemeten, wat volgt, hoe zeker */
+.mx { font-size: var(--fs-sm); min-width: 0; }
+.mx h4 { margin: 8px 0 6px; font-size: var(--fs-sm); font-weight: 700; color: var(--text-heading); }
+.mx p { margin: 0 0 4px; }
+.mx-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.mx-group { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--white); min-width: 0; }
+.mx-group-title { font-weight: 700; }
+.mx-group.is-up .mx-group-title { color: var(--success); } .mx-group.is-down .mx-group-title { color: var(--error); } .mx-group.is-flat .mx-group-title { color: var(--text-subtle); }
+.mx-group ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 5px; }
+.mx .mx-so { margin: 10px 0 4px; }
+.mx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 28px; margin-top: 4px; }
+.mx-stack { min-width: 0; }
+.mx-facts { margin: 0; display: grid; gap: 6px; }
+.mx-facts div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.mx-facts dt { color: var(--text-subtle); font-weight: 600; }
+.mx-facts dd { margin: 0; overflow-wrap: anywhere; }
+.mx-level { margin-left: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-weight: 600; font-size: var(--fs-xs); color: var(--text-muted); }
+.mx-signs { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.mx-signs li { display: grid; grid-template-columns: 16px minmax(0, 1fr); }
+.mx-signs li > span:first-child { font-weight: 700; }
+.mx-signs .is-plus > span:first-child { color: var(--success); } .mx-signs .is-minus > span:first-child { color: var(--warning); }

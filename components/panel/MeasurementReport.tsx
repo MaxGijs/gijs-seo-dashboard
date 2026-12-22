@@ -13,6 +13,8 @@ import { trend } from "@/lib/trend"
 import { TrendValue } from "./TrendValue"
 import { measurementOutcome } from "@/lib/learning"
 import { CERTAINTY_LABEL, learnOutcome, RESULT, summarizeResults } from "@/lib/effects"
+import { explainReport, isMain, QUERY_TEXT, queryState } from "@/lib/explain"
+import { CertaintyWhy, MeasuredFacts, NextMeasure, WhyOutcome } from "./MeasureExplain"
 import type { Experiment } from "@/lib/types"
 
 const LEVEL: Record<string, "success" | "warning" | "neutral"> = { hoog: "success", redelijk: "neutral", laag: "warning" }
@@ -96,6 +98,8 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
       </div>
     )
   }
+  const x = explainReport(e, r)
+  const scoped = (e as any)[`result_${r.day}d`]?.scoped
   return (
     <div className="mr">
       {inRow ? (
@@ -107,41 +111,41 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
           {r.provisional && <span className="subtle small">voorlopig, dag {r.day}</span>}
         </div>
       )}
-      <p className={`mr-headline result-${RESULT[r.result!.key].tone}`}>{r.headline}</p>
-      <p className="mr-expl">{r.explanation}</p>
-      <p className="mr-next"><b>Vervolgadvies: {ADVICE[r.advice]}.</b> {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
+      <p className={`mr-headline result-${RESULT[r.result!.key].tone}`}>{r.provisional && r.status !== "wacht" ? `Tussenstand na ${r.day} dagen: ${RESULT[r.result!.key].label.toLowerCase()}` : r.headline}</p>
+      <p className="mr-expl subtle">{x.intro}</p>
+      <p className="mr-expl">{r.explanation.replace(/^Voorlopig resultaat na \d+ dagen, geen conclusie\. /, "Dit is nog geen eindoordeel. ")}</p>
+      <p className="mr-next"><b>Wat moet je nu doen? {ADVICE[r.advice]}.</b> {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
+      <WhyOutcome x={x} />
       {r.rows.length > 0 && (
         <div className="table-wrap">
           <table className="mini-table mr-table">
-            <caption className="mr-caption">{r.day} dagen vóór de aanpassing (nulmeting) tegenover {r.day} dagen erna</caption>
+            <caption className="mr-caption">Vóór: de {r.day} dagen voor de aanpassing. Na: de {r.day} dagen erna. Groen is beter, rood is slechter.</caption>
             <thead><tr><th>Meetwaarde</th><th className="num">Vóór</th><th className="num">Na</th><th className="num">Verschil</th><th className="num mr-pct">%</th></tr></thead>
             <tbody>{r.rows.map(row => (
-              <tr key={row.key}><td>{row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num"><TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{fmt(row, row.after)}</TrendValue></td><td className="num"><Diff r={row} /></td><td className="num mr-pct">{row.pct === null ? "—" : <TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{`${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</TrendValue>}</td></tr>
+              <tr key={row.key}><td>{row.key === "ctr" ? "Doorklik (klikken per 100 vertoningen)" : row.label}</td><td className="num">{fmt(row, row.before)}</td><td className="num"><TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{fmt(row, row.after)}</TrendValue></td><td className="num"><Diff r={row} /></td><td className="num mr-pct">{row.pct === null ? "—" : <TrendValue t={row.better === null ? "gelijk" : row.better ? "beter" : "slechter"}>{`${row.pct > 0 ? "+" : ""}${num(row.pct, 1)}%`}</TrendValue>}</td></tr>
             ))}</tbody>
           </table>
         </div>
       )}
-      <dl className="mr-evidence">
-        <div><dt>Waargenomen verandering</dt><dd>{r.observed}</dd></div>
-        <div><dt>Mogelijke bijdrage van de wijziging</dt><dd>{r.contribution}</dd></div>
-        <div><dt>Oorzakelijk effect</dt><dd>{r.causal}</dd></div>
-      </dl>
       {r.final && <SeoConclusion e={e} r={r} />}
-      {!compact && <p className="subtle small mr-period">Meetperiode: {r.period}.</p>}
+      <div className="mx-cols">
+        <MeasuredFacts facts={x.measured} />
+        <div className="mx-stack">
+          <NextMeasure lines={x.next} />
+          <CertaintyWhy certainty={r.result!.certainty} parts={x.certainty} />
+        </div>
+      </div>
       {overlap && <p className="mr-overlap">Overlap vastgelegd: uitgevoerd op {dateShort(overlap.at)} terwijl op dezelfde pagina &ldquo;{overlap.with[0]?.description}&rdquo; werd gemeten.</p>}
       <details className="mr-more">
-        <summary>Onderliggende cijfers en uitleg</summary>
-        {r.why.length > 0 && <><p className="mr-sub">Waarom deze uitkomst</p><ul>{[...new Set([...r.result!.reasons, ...r.why])].map(w => <li key={w}>{w}</li>)}</ul></>}
+        <summary>Cijfers per zoekopdracht</summary>
         {r.missing.length > 0 && <><p className="mr-sub">Wat nog ontbreekt</p><ul>{r.missing.map(w => <li key={w}>{w}</li>)}</ul></>}
         {r.extendReasons.length > 0 && <p className="small">Verlengd omdat: {r.extendReasons.join("; ")}.</p>}
-        <p className="mr-sub">Waarom {CERTAINTY_LABEL[r.result!.certainty]}</p>
-        <ul>{r.result!.certaintyReasons.map(w => <li key={w}>{w}</li>)}</ul>
         {r.influencedBy.length > 0 && <><p className="mr-sub">Andere aanpassingen aan dezelfde pagina in de meetperiode</p><ul>{r.influencedBy.map(w => <li key={w}>{w}</li>)}</ul></>}
-        {r.ranking && (
+        {r.ranking && (r.ranking.intendedShown === false || r.ranking.shown.length > 1) && (
           <>
-            <p className="mr-sub">Welke URL toont Google voor &ldquo;{r.ranking.query}&rdquo;?</p>
+            <p className="mr-sub">Welke pagina toont Google bij &ldquo;{r.ranking.query}&rdquo;</p>
             <ul>{r.ranking.shown.map(x => <li key={x.page}>{x.page} · {num(x.impressions)} vertoningen{x.position !== null ? ` · positie ${pos(x.position)}` : ""}</li>)}</ul>
-            {r.ranking.intendedShown === false && <p className="small subtle">Google toont vooral een andere URL dan de aangepaste pagina. Dat is een diagnostisch signaal, geen bewijs dat het experiment verkeerd is ingesteld.</p>}
+            {r.ranking.intendedShown === false && <p className="small subtle">Google toont vooral een andere URL dan de aangepaste pagina. Kijk of die pagina de vraag beter beantwoordt.</p>}
           </>
         )}
         {r.points.length > 0 && (
@@ -155,17 +159,28 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
             </table></div>
           </>
         )}
-        {(() => { const q = (e.result_56d?.scoped || e.result_28d?.scoped || e.result_14d?.scoped)?.perQuery as any[] | undefined; return q?.length ? (
+        {!!scoped?.perQuery?.length && (
           <>
-            <p className="mr-sub">Relevante zoekopdrachten</p>
             <div className="table-wrap"><table className="mini-table">
-              <thead><tr><th>Zoekopdracht</th><th className="num">Vertoningen</th><th className="num">Klikken</th><th className="num">Positie</th></tr></thead>
-              <tbody>{q.map(x => <tr key={x.query}><td>{x.tracked ? <b>&ldquo;{x.query}&rdquo;</b> : <>&ldquo;{x.query}&rdquo;</>}</td><td className="num">{num(x.before.impressions)} → <TrendValue t={trend(x.before.impressions, x.after.impressions)}>{num(x.after.impressions)}</TrendValue></td><td className="num">{num(x.before.clicks)} → <TrendValue t={trend(x.before.clicks, x.after.clicks)}>{num(x.after.clicks)}</TrendValue></td><td className="num">{pos(x.before.position)} → <TrendValue t={trend(x.before.position, x.after.position, "positie")}>{pos(x.after.position)}</TrendValue></td></tr>)}</tbody>
+              <thead><tr><th>Zoekopdracht</th><th className="num">Vertoningen</th><th className="num">Klikken</th><th className="num">Positie</th><th>Betekenis</th></tr></thead>
+              <tbody>{(scoped.perQuery as any[]).map(q => {
+                const main = isMain(scoped, q.query), st = queryState(q, main), counts = st === "hoger" || st === "lager"
+                return (
+                  <tr key={q.query}>
+                    <td>{q.tracked ? <b>&ldquo;{q.query}&rdquo;</b> : <>&ldquo;{q.query}&rdquo;</>}{main && <span className="subtle"> · hoofdzoekwoord</span>}</td>
+                    {st === "geen" ? <td className="num subtle" colSpan={3}>—</td> : <>
+                      <td className="num">{num(q.before.impressions)} → {num(q.after.impressions)}</td>
+                      <td className="num">{num(q.before.clicks)} → {num(q.after.clicks)}</td>
+                      <td className="num">{pos(q.before.position)} → {counts ? <TrendValue t={st === "hoger" ? "beter" : "slechter"}>{pos(q.after.position)}</TrendValue> : pos(q.after.position)}</td>
+                    </>}
+                    <td className={counts || st === "verdwenen" || st === "nieuw" ? (st === "hoger" || st === "nieuw" ? "delta-up" : "delta-down") : "subtle"}>{QUERY_TEXT[st]}</td>
+                  </tr>
+                )
+              })}</tbody>
             </table></div>
-            <p className="small subtle">Vetgedrukt: de zoekwoorden van de aanpassing. De andere zijn de grootste zoekopdrachten van de pagina vóór de wijziging.</p>
+            <p className="small subtle">Vetgedrukt: de zoekwoorden van je aanpassing. De andere zijn de grootste zoekopdrachten waarop de pagina al stond. Bij te weinig vertoningen is de positie toeval en telt hij niet mee.</p>
           </>
-        ) : null })()}
-        {e.result_7d?.crawl && <p className="small">Crawlcontrole (dag 7): {e.result_7d.summary}.</p>}
+        )}
       </details>
     </div>
   )
@@ -258,10 +273,7 @@ function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
       <p className="conclusion-title">Conclusie na de eindmeting <span className="subtle">· dag {r.day}</span></p>
       <p className="conclusion-verdict">{special ? special.label : out.label}{res.key !== "geen-data" && <span className="subtle"> · {CERTAINTY_LABEL[res.certainty]}</span>}</p>
       <p>{special ? special.text : out.meaning}</p>
-      <ul>
-        {(res.reasons.length ? res.reasons : [r.observed]).map(x => <li key={x}>{x}</li>)}
-        {r.influencedBy.length > 0 && <li>In dezelfde periode veranderde ook: {r.influencedBy.join("; ")}.</li>}
-      </ul>
+      {r.influencedBy.length > 0 && <p>In dezelfde periode veranderde ook: {r.influencedBy.join("; ")}.</p>}
       <p><b>Volgende stap:</b> {r.influencedBy.length ? r.next : out.next}</p>
       <p className="subtle">{learn}</p>
     </section>

@@ -40,7 +40,7 @@ export interface OffTopic { share: number; impressions: number; examples: string
 export interface EffectDetail { same: SameQueries | null; control: Control | null; shifted: Shift | null; offTopic: OffTopic | null }
 
 export const POSITION_MIN = 20          // echt getelde vertoningen, vóór én erna, om de positie te laten meetellen (niet omgerekend)
-const QUERY_COUNT_MIN = 5              // vertoningen vóór én erna om een zoekopdracht als beter of slechter te tellen
+export const QUERY_COUNT_MIN = 5              // vertoningen vóór én erna om een zoekopdracht als beter of slechter te tellen
 const r1 = (n: number) => Math.round(n * 10) / 10
 
 export function sameQueries(before: QueryNum[], after: QueryNum[]): SameQueries | null {

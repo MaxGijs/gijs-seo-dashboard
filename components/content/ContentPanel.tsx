@@ -1,5 +1,7 @@
 "use client"
 
+import { splitCertainty } from "@/lib/explain"
+import { CertaintyWhy, MeasuredFacts } from "@/components/panel/MeasureExplain"
 import PageBehavior from "@/components/panel/PageBehavior"
 import Attachments from "@/components/Attachments"
 import ContentMergeSection from "./ContentMergeSection"
@@ -950,7 +952,16 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
       )}
       </div>
       {j?.final && j.result && <ConclusionBox c={updateConclusion(j)} />}
-      <p className="field-hint"><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Gemeten op {m?.page || idea.target_page || "de pagina"}{m?.queries.length ? `, zoekwoorden: ${m.queries.slice(0, 5).map(q => `"${q}"`).join(", ")}${m.queries.length > 5 ? ` en ${m.queries.length - 5} meer` : ""}` : ""}. Ervóór = de 28 dagen vóór de aanpassing; na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen. Klikken en vertoningen zijn omgerekend naar 28 dagen en gecorrigeerd voor groei of krimp van de hele site. {UPDATE_RULE}</p>
+      <div className="mx-cols">
+        <MeasuredFacts facts={[
+          { label: "Pagina", text: m?.page || idea.target_page || "de pagina" },
+          ...(m?.queries.length ? [{ label: "Zoekwoorden", text: `${m.queries.slice(0, 5).map(q => `“${q}”`).join(", ")}${m.queries.length > 5 ? ` en nog ${m.queries.length - 5}` : ""}` }] : []),
+          { label: "Periode", text: "Ervóór is de 28 dagen vóór de aanpassing. Na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen." },
+          { label: "Cijfers", text: "Vertoningen, klikken en positie uit Google Search Console, bezoekers en aanvragen uit GA4. Klikken en vertoningen zijn omgerekend naar 28 dagen." },
+          { label: "Wanneer telt het?", text: UPDATE_RULE },
+        ]} />
+        {j?.result && <CertaintyWhy certainty={j.result.certainty} parts={splitCertainty(j.result.certaintyReasons)} />}
+      </div>
     </>
   )
 }
