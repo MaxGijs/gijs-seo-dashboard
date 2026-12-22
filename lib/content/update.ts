@@ -100,6 +100,8 @@ const pctNl = (r: number) => `${r > 0 ? "+" : ""}${Math.round(r * 100)}%`
 // Oordeel volgens vaste regels. Na 7 en 14 dagen voorlopig; na 28 dagen definitief, of na 56 dagen
 // als er na 28 dagen te weinig data was.
 export const MIX_NUANCE = "meer zichtbaar, gemiddelde positie lager"
+// Veel meer vertoningen voor de pagina als geheel: +50% en minstens +100 per 28 dagen
+export const pageSurge = (c: ReturnType<typeof compare>) => c.enough && c.impAfter >= Math.max(c.impBefore * 1.5, c.impBefore + 100)
 export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">): { outcome: UpdateOutcome | null; final: boolean; at: UpdateMilestone | null; reasons: string[]; nuance?: string | null } {
   const latestKey = ([56, 28, 14, 7] as const).find(d => m.points[`d${d}`])
   if (!m.baseline || !latestKey) return { outcome: null, final: false, at: null, reasons: [], nuance: null }
@@ -130,6 +132,7 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
   }
   if (p.confounders.length) reasons.push(`Mogelijk ook van invloed: ${p.confounders.join("; ")}.`)
 
+  let pageNuance = false
   let outcome: UpdateOutcome
   if (!c.enough) { outcome = "onduidelijk"; reasons.unshift(`Te weinig data: minder dan ${UPDATE_MIN_IMPRESSIONS} vertoningen per 28 dagen, dus geen betrouwbaar oordeel.`) }
   else if (posV === "succesvol" && !down) outcome = "succesvol"
@@ -138,8 +141,15 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
   else if (up && posV !== "niet_succesvol") outcome = "succesvol"
   else if (posV === "niet_succesvol" && !up) outcome = "niet_succesvol"
   else if (down && posV !== "succesvol") outcome = "niet_succesvol"
+  // Pagina als geheel veel zichtbaarder (gecorrigeerd voor de hele site), zonder minder klikken en zonder
+  // dat de positie op de kans-zoekwoorden duidelijk zakte: positief, met de nuance erbij
+  else if (pageSurge(c) && posV !== "niet_succesvol") { outcome = "succesvol"; pageNuance = true }
   else outcome = "onduidelijk"
-  const nuance = outcome === "succesvol" && hasQueries && pv.mix && posV !== "succesvol" ? MIX_NUANCE : null
+  const pagePosDown = p.page.position !== null && m.baseline.page.position !== null && p.page.position >= m.baseline.page.position + 1
+  const nuance = outcome !== "succesvol" ? null
+    : hasQueries && pv.mix && posV !== "succesvol" ? MIX_NUANCE
+    : pageNuance ? (pagePosDown ? MIX_NUANCE : "veel meer zichtbaar") : null
+  if (pageNuance) reasons.push(`De pagina is veel zichtbaarder geworden: ${c.impBefore} → ${c.impAfter} vertoningen per 28 dagen (gecorrigeerd voor de hele site)${pagePosDown ? `; de gemiddelde positie van de pagina zakte van ${nl1(m.baseline.page.position)} naar ${nl1(p.page.position)}, doordat er nieuwe zoekopdrachten lager bij kwamen` : ""}.`)
   return { outcome, final: latestKey === 56 || (latestKey === 28 && c.enough), at: latestKey, reasons, nuance }
 }
 

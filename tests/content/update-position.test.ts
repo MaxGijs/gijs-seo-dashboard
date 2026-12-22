@@ -58,3 +58,11 @@ test("weinig maar genoeg vertoningen en duidelijk beter (positie 56 → 20): ges
   assert.equal(j.outcome, "succesvol")
   assert.equal(j.nuance, null)
 })
+
+test("pagina veel zichtbaarder zonder kans-zoekwoorddata: geslaagd met nuance", () => {
+  const j = judgeUpdate(m(snap(238, 1, 6.7, 0, null), snap(940, 1, 8.2, 0, null)))
+  assert.equal(j.outcome, "succesvol")
+  assert.equal(j.nuance, "meer zichtbaar, gemiddelde positie lager")
+  const k = judgeUpdate(m(snap(238, 1, 6.7, 0, null), snap(940, 1, 7.0, 0, null)))
+  assert.equal(k.nuance, "veel meer zichtbaar")
+})
