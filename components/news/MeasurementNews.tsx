@@ -123,7 +123,7 @@ export default function MeasurementNews() {
   if (!open || !news) return null
   const items = news.items, it = items[i], last = i === items.length - 1
   const tally = [
-    ["success", "winst"], ["progress", "goed op weg"], ["warning", "kan beter"], ["error", "verslechterd"], ["neutral", "zonder duidelijk effect"],
+    ["success", "winst"], ["progress", "goed op weg"], ["mixed", "zonder duidelijk verschil of wisselend"], ["warning", "kan beter"], ["error", "verslechterd"], ["neutral", "nog zonder oordeel"],
   ].map(([tone, word]) => ({ n: items.filter(x => (x.verdict.tone === "info" ? "neutral" : x.verdict.tone) === tone).length, word })).filter(x => x.n)
 
   const LogBlock = () => news.log.length > 0 ? (

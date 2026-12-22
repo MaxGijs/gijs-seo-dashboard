@@ -1,18 +1,18 @@
 // Uitkomst van een meting: WAT er gebeurde, los van HOE ZEKER we dat weten.
 // Eén set regels voor SEO-metingen en bijgewerkte pagina's (puur, getest, geen AI).
 //
-// Kleurgroepen: groen = winst, blauw = goed op weg maar nog geen winst, oranje = kans om iets te
-// verbeteren, rood = verlies, grijs = niets te concluderen.
-// Alleen winst, verlies en "geen duidelijk effect" zeggen of een aanpak werkt; blauw en oranje tellen
-// niet mee in de lessen.
+// Kleuren lopen als een stoplicht van goed naar slecht: groen = winst, lichtgroen = goed op weg maar nog
+// geen winst, geel = geen duidelijk verschil of wisselend, oranje = kan beter, rood = verlies.
+// Grijs betekent alleen: nog te weinig data voor een oordeel.
+// Alleen winst, verlies en "geen duidelijk effect" tellen mee in de lessen.
 import { positionStep } from "./measure"
 
 export type ResultKey = "aanvragen" | "bezoekers" | "hoger" | "zichtbaar" | "gezien" | "publiek" | "verschoven" | "wisselend" | "gelijk" | "slechter" | "geen-data"
-export type ResultGroup = "winst" | "op-weg" | "verbeteren" | "verlies" | "neutraal"
-export type ResultTone = "success" | "progress" | "warning" | "error" | "neutral"
+export type ResultGroup = "winst" | "op-weg" | "verbeteren" | "midden" | "verlies" | "neutraal"
+export type ResultTone = "success" | "progress" | "mixed" | "warning" | "error" | "neutral"
 export type Certainty = "hoog" | "redelijk" | "laag"
 
-const TONE: Record<ResultGroup, ResultTone> = { winst: "success", "op-weg": "progress", verbeteren: "warning", verlies: "error", neutraal: "neutral" }
+const TONE: Record<ResultGroup, ResultTone> = { winst: "success", "op-weg": "progress", midden: "mixed", verbeteren: "warning", verlies: "error", neutraal: "neutral" }
 const R = (label: string, group: ResultGroup, meaning: string, next: string) => ({ label, group, tone: TONE[group], meaning, next })
 export const RESULT: Record<ResultKey, { label: string; group: ResultGroup; tone: ResultTone; meaning: string; next: string }> = {
   aanvragen: R("Levert aanvragen op", "winst", "Via deze pagina komen meer energiescanaanvragen binnen dan vóór de aanpassing.", "Zo laten en dezelfde aanpak op vergelijkbare pagina's proberen."),
@@ -22,12 +22,14 @@ export const RESULT: Record<ResultKey, { label: string; group: ResultGroup; tone
   gezien: R("Gezien, niet aangeklikt", "verbeteren", "De pagina staat op pagina 1 en wordt vaak getoond, maar bijna niemand klikt.", "Maak de title en meta description aantrekkelijker, zodat ze beter aansluiten op de zoekvraag."),
   publiek: R("Verkeerd publiek", "verbeteren", "De pagina wordt vaker getoond, maar vooral op zoekopdrachten die niet bij deze pagina passen.", "Richt de tekst en de title scherper op de vraag van woningeigenaren."),
   verschoven: R("Verschoven van een andere pagina", "verbeteren", "Een andere pagina van jullie verloor vertoningen op dezelfde zoekopdrachten. De winst is dus (deels) verplaatst.", "Kies welke pagina de vraag moet beantwoorden: voeg ze samen of maak het verschil duidelijker."),
-  wisselend: R("Wisselend beeld", "neutraal", "Een deel van de cijfers gaat vooruit en een deel achteruit. Daar is nog geen winst of verlies uit af te leiden.", "Kijk welke zoekopdrachten zakten en of dat de zoekopdrachten zijn waarvoor je de pagina wilt laten vinden."),
-  gelijk: R("Geen duidelijk effect", "neutraal", "Er is geen verschil dat groot genoeg is om als effect te tellen.", "Niet terugdraaien, maar besteed de tijd aan andere kansen of probeer een grotere aanpassing."),
+  wisselend: R("Wisselend beeld", "midden", "Een deel van de cijfers gaat vooruit en een deel achteruit. Daar is nog geen winst of verlies uit af te leiden.", "Kijk welke zoekopdrachten zakten en of dat de zoekopdrachten zijn waarvoor je de pagina wilt laten vinden."),
+  gelijk: R("Geen duidelijk effect", "midden", "Er is geen verschil dat groot genoeg is om als effect te tellen.", "Niet terugdraaien, maar besteed de tijd aan andere kansen of probeer een grotere aanpassing."),
   slechter: R("Verslechterd", "verlies", "De pagina krijgt minder klikken of staat lager op dezelfde zoekopdrachten dan vóór de aanpassing.", "Zoek uit wat er veranderde en overweeg de aanpassing (deels) terug te draaien."),
   "geen-data": R("Te weinig data", "neutraal", "Er zijn te weinig vertoningen om iets te concluderen. Dat betekent niet dat de aanpassing niet werkte.", "Verder meten."),
 }
-export const GROUP_LABEL: Record<ResultGroup, string> = { winst: "winst", "op-weg": "goed op weg", verbeteren: "kan beter", verlies: "verlies", neutraal: "niets te concluderen" }
+// Kleine beginletter midden in een zin; "Google" houdt zijn hoofdletter
+export const inSentence = (label: string) => label[0].toLowerCase() + label.slice(1)
+export const GROUP_LABEL: Record<ResultGroup, string> = { winst: "winst", "op-weg": "goed op weg", midden: "geen duidelijk verschil", verbeteren: "kan beter", verlies: "verlies", neutraal: "nog geen oordeel" }
 export const CERTAINTY_LABEL: Record<Certainty, string> = { hoog: "zekerheid hoog", redelijk: "zekerheid redelijk", laag: "zekerheid laag" }
 
 // Vergelijking op precies dezelfde zoekopdrachten, vóór en na. Gewogen met vaste gewichten (de vertoningen
@@ -200,7 +202,7 @@ export function classify(f: EffectFacts): EffectResult {
 }
 
 // Telt deze uitkomst mee in de lessen? Alleen met redelijke of hoge zekerheid, en alleen als de uitkomst
-// iets zegt over of de aanpak werkt. Blauw en oranje niet.
+// iets zegt over of de aanpak werkt. Lichtgroen, oranje en een wisselend beeld niet.
 export function learnOutcome(r: Pick<EffectResult, "key" | "certainty"> | null | undefined): "succesvol" | "niet_succesvol" | "onduidelijk" | null {
   if (!r || r.certainty === "laag") return null
   const g = RESULT[r.key].group

@@ -60,7 +60,7 @@ export function unitFacts(members: Experiment[], today = new Date().toISOString(
 export interface ContentFacts {
   flags: Set<ExpFilter>
   goal: string
-  status: { label: string; tone: "success" | "progress" | "error" | "neutral" | "warning" | "info" }
+  status: { label: string; tone: "success" | "progress" | "mixed" | "error" | "neutral" | "warning" | "info" }
   result: { result: EffectResult; provisional: boolean } | null   // bijgewerkte pagina: uitkomst en zekerheid
   last: string | null             // laatste meting in één regel
   lastDate: string | null

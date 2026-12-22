@@ -83,7 +83,7 @@ export function articleConclusion(idea: Pick<ContentIdea, "evals" | "success_pla
     tone = "progress"; meaning = "Het artikel zit nog in de lift."
     next = "Laten staan en over een maand opnieuw kijken; nu iets veranderen verstoort de groei."
   } else {
-    meaning = "Het artikel doet het redelijk, zonder duidelijke uitschieter."
+    tone = "mixed"; meaning = "Het artikel doet het redelijk, zonder duidelijke uitschieter."
     next = "Geen directe actie nodig; meenemen in de volgende ronde van bijwerken."
   }
   return { day, verdict, facts, meaning, next, tone }

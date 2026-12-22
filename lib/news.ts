@@ -25,7 +25,7 @@ export interface NewsItem {
   period: string | null          // meetperiode in woorden
   final: boolean                 // eindmeting (oordeel) of tussenmeting
   notable: boolean               // echte uitslag (eindoordeel, of een duidelijk positief/negatief signaal): alleen die komen in de pop-up
-  verdict: { label: string; tone: "success" | "progress" | "error" | "neutral" | "warning" | "info"; certainty?: string }
+  verdict: { label: string; tone: "success" | "progress" | "mixed" | "error" | "neutral" | "warning" | "info"; certainty?: string }
   headline: string
   analysis: string[]
   figures: NewsFigure[]

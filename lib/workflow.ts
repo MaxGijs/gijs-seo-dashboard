@@ -24,7 +24,7 @@ export function columnOf(status: Status): ColumnId {
   }
 }
 
-export type Tone = "neutral" | "info" | "progress" | "accent" | "success" | "warning" | "error"
+export type Tone = "neutral" | "info" | "progress" | "mixed" | "accent" | "success" | "warning" | "error"
 
 export const STATUS_META: Record<Status, { label: string; tone: Tone }> = {
   nieuw: { label: "Nieuw", tone: "neutral" },

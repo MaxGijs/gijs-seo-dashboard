@@ -5,7 +5,7 @@
 // SEO-experimenten; 56 dagen alleen als er na 28 dagen te weinig data is.
 // Pure functies: gebruikt door de nachtelijke meting (server), het contentpaneel en de lessen.
 
-import { classify, effectOf, learnOutcome, POSITION_MIN, RESULT, type Certainty, type EffectDetail, type EffectResult } from "@/lib/effects"
+import { classify, effectOf, learnOutcome, POSITION_MIN, inSentence, RESULT, type Certainty, type EffectDetail, type EffectResult } from "@/lib/effects"
 import type { Ga4Eval } from "./model"
 import type { RouteTry } from "@/lib/routes"
 
@@ -110,7 +110,7 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
   return { outcome: e === "positief" ? "succesvol" : e === "negatief" ? "niet_succesvol" : "onduidelijk", result, final, at, reasons: result.reasons }
 }
 export const updateEvidence = (j: UpdateJudgement): UpdateMeasure["evidence"] => (j.result?.key === "geen-data" ? "te weinig data" : learnOutcome(j.result) ? "telt mee" : "telt niet mee")
-export const updateLabel = (j: UpdateJudgement) => (j.result ? `${j.final ? "" : "Voorlopig: "}${j.final ? RESULT[j.result.key].label : RESULT[j.result.key].label.toLowerCase()}` : null)
+export const updateLabel = (j: UpdateJudgement) => (j.result ? `${j.final ? "" : "Voorlopig: "}${j.final ? RESULT[j.result.key].label : inSentence(RESULT[j.result.key].label)}` : null)
 
 export const UPDATE_RULE = `Winst is meer aanvragen, duidelijk meer klikken (minstens 20% en 5 per 28 dagen) of een betere positie op dezelfde zoekopdrachten (minstens 2 posities én 15%, bij minimaal ${POSITION_MIN} vertoningen vóór en erna). Alleen meer vertoningen is nog geen winst. Klikken en vertoningen zijn gecorrigeerd voor hoe niet-aangepaste pagina's het in dezelfde periode deden, of voor de hele site zolang die vergelijking er nog niet is.`
 

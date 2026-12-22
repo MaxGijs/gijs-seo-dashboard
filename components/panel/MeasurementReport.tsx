@@ -266,7 +266,7 @@ function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
   const counts = kind === "meting" ? !!measurementOutcome(r) : kind === "experiment" && !special && !!learnOutcome(res)
   const learn = kind === "validatie" ? "Telt niet mee bij het leren: een validatie controleert techniek, geen SEO-effect."
     : counts ? (kind === "meting" ? "Telt voor de helft mee bij het leren (geen zuiver experiment, wel zeker genoeg)." : "Telt mee bij het leren over dit soort aanpassing.")
-    : ["op-weg", "verbeteren"].includes(out.group) ? "Telt niet mee bij het leren: deze uitkomst zegt nog niet of de aanpak werkt."
+    : ["op-weg", "verbeteren"].includes(out.group) || res.key === "wisselend" ? "Telt niet mee bij het leren: deze uitkomst zegt nog niet of de aanpak werkt."
     : "Telt niet mee bij het leren: te weinig zekerheid."
   return (
     <section className={`conclusion-box is-${special ? "warning" : out.tone}`} aria-label={`Conclusie na de eindmeting (dag ${r.day})`}>

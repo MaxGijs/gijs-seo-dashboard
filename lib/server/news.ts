@@ -2,7 +2,7 @@
 // analyse en wat het systeem ervan leerde. Alleen lezen; niets aan metingen of lessen verandert hier.
 import { getSupabase } from "./guard"
 import { addDaysIso, FINAL_DAY, measureDate, withResult, type Report } from "@/lib/measureLogic"
-import { CERTAINTY_LABEL, learnOutcome, RESULT, type EffectResult } from "@/lib/effects"
+import { CERTAINTY_LABEL, learnOutcome, inSentence, RESULT, type EffectResult } from "@/lib/effects"
 import { OUTCOME_META as EXP_OUTCOME } from "@/lib/experiment"
 import { articleDone, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, type ArticleKey } from "@/lib/content/plan"
 import { compare, judgeUpdate, updateMeasureDate, updateNeeds56, type UpdateMeasure } from "@/lib/content/update"
@@ -18,7 +18,7 @@ const KIND_LABEL: Record<string, string> = { experiment: "SEO-experiment", metin
 type LessonRow = { key: string; source: string; title: string; conclusion: string; effect: any; status: string; evidence: any }
 const asLesson = (l: LessonRow): NewsLesson => ({ title: l.title, conclusion: l.conclusion, effect: l.effect?.text || null, pending: !!l.effect?.pending })
 
-const verdictOf = (r: EffectResult, final: boolean) => ({ label: `${final ? RESULT[r.key].label : `Voorlopig: ${RESULT[r.key].label.toLowerCase()}`}`, tone: RESULT[r.key].tone, certainty: r.key === "geen-data" ? undefined : CERTAINTY_LABEL[r.certainty] })
+const verdictOf = (r: EffectResult, final: boolean) => ({ label: `${final ? RESULT[r.key].label : `Voorlopig: ${inSentence(RESULT[r.key].label)}`}`, tone: RESULT[r.key].tone, certainty: r.key === "geen-data" ? undefined : CERTAINTY_LABEL[r.certainty] })
 const notableResult = (r?: EffectResult) => !!r && !["gelijk", "geen-data"].includes(r.key)
 const NOT_LEARNED = "Deze uitkomst telt niet mee bij het leren: de zekerheid is laag, of de uitkomst zegt nog niet of de aanpak werkt."
 
