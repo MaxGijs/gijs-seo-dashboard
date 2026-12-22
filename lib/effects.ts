@@ -7,7 +7,7 @@
 // niet mee in de lessen.
 import { positionStep } from "./measure"
 
-export type ResultKey = "aanvragen" | "bezoekers" | "hoger" | "zichtbaar" | "gezien" | "publiek" | "verschoven" | "gelijk" | "slechter" | "geen-data"
+export type ResultKey = "aanvragen" | "bezoekers" | "hoger" | "zichtbaar" | "gezien" | "publiek" | "verschoven" | "wisselend" | "gelijk" | "slechter" | "geen-data"
 export type ResultGroup = "winst" | "op-weg" | "verbeteren" | "verlies" | "neutraal"
 export type ResultTone = "success" | "progress" | "warning" | "error" | "neutral"
 export type Certainty = "hoog" | "redelijk" | "laag"
@@ -22,6 +22,7 @@ export const RESULT: Record<ResultKey, { label: string; group: ResultGroup; tone
   gezien: R("Gezien, niet aangeklikt", "verbeteren", "De pagina staat op pagina 1 en wordt vaak getoond, maar bijna niemand klikt.", "Maak de title en meta description aantrekkelijker, zodat ze beter aansluiten op de zoekvraag."),
   publiek: R("Verkeerd publiek", "verbeteren", "De pagina wordt vaker getoond, maar vooral op zoekopdrachten die niet bij deze pagina passen.", "Richt de tekst en de title scherper op de vraag van woningeigenaren."),
   verschoven: R("Verschoven van een andere pagina", "verbeteren", "Een andere pagina van jullie verloor vertoningen op dezelfde zoekopdrachten. De winst is dus (deels) verplaatst.", "Kies welke pagina de vraag moet beantwoorden: voeg ze samen of maak het verschil duidelijker."),
+  wisselend: R("Wisselend beeld", "neutraal", "Een deel van de cijfers gaat vooruit en een deel achteruit. Daar is nog geen winst of verlies uit af te leiden.", "Kijk welke zoekopdrachten zakten en of dat de zoekopdrachten zijn waarvoor je de pagina wilt laten vinden."),
   gelijk: R("Geen duidelijk effect", "neutraal", "Er is geen verschil dat groot genoeg is om als effect te tellen.", "Niet terugdraaien, maar besteed de tijd aan andere kansen of probeer een grotere aanpassing."),
   slechter: R("Verslechterd", "verlies", "De pagina krijgt minder klikken of staat lager op dezelfde zoekopdrachten dan vóór de aanpassing.", "Zoek uit wat er veranderde en overweeg de aanpassing (deels) terug te draaien."),
   "geen-data": R("Te weinig data", "neutraal", "Er zijn te weinig vertoningen om iets te concluderen. Dat betekent niet dat de aanpassing niet werkte.", "Verder meten."),
@@ -39,6 +40,7 @@ export interface OffTopic { share: number; impressions: number; examples: string
 export interface EffectDetail { same: SameQueries | null; control: Control | null; shifted: Shift | null; offTopic: OffTopic | null }
 
 export const POSITION_MIN = 20          // echt getelde vertoningen, vóór én erna, om de positie te laten meetellen (niet omgerekend)
+const QUERY_COUNT_MIN = 5              // vertoningen vóór én erna om een zoekopdracht als beter of slechter te tellen
 const r1 = (n: number) => Math.round(n * 10) / 10
 
 export function sameQueries(before: QueryNum[], after: QueryNum[]): SameQueries | null {
@@ -53,6 +55,7 @@ export function sameQueries(before: QueryNum[], after: QueryNum[]): SameQueries 
     if (!x) continue
     n++; wsum += q.impressions; pb += q.position! * q.impressions; pa += x.position! * q.impressions
     impBefore += q.impressions; impAfter += x.impressions
+    if (q.impressions < QUERY_COUNT_MIN || x.impressions < QUERY_COUNT_MIN) continue   // 1 of 2 vertoningen zegt niets
     const step = Math.max(1, q.position! * 0.1)
     if (x.position! <= q.position! - step) better++
     else if (x.position! >= q.position! + step) worse++
@@ -149,6 +152,12 @@ export function classify(f: EffectFacts): EffectResult {
   if (leadsUp) reasons.unshift(`Aanvragen via deze pagina: ${f.leads!.before} → ${f.leads!.after}.`)
   const rawCtr = f.rawImpAfter ? f.rawClicksAfter / f.rawImpAfter : 0
 
+  // Lager op (een deel van) de zoekopdrachten, maar niet over de hele linie: geen verlies zolang de pagina
+  // veel vaker getoond wordt of minstens zoveel zoekopdrachten beter gaan. Verdwenen zoekopdrachten wel.
+  const gone = !!f.same && f.same.lostShare >= 0.5
+  const partly = pv === "slechter" && !gone && (surge || (!!f.same && f.same.better > 0 && f.same.better >= f.same.worse))
+  const lower = () => reasons.unshift(surge ? "De pagina wordt veel vaker getoond, maar staat lager op zoekopdrachten waarop hij al stond." : "De positie zakte op een deel van de zoekopdrachten, maar steeg op minstens zoveel andere.")
+
   let key: ResultKey
   if (leadsUp) key = "aanvragen"
   else if (f.shifted && !clicksDown && pv !== "slechter") {
@@ -157,6 +166,7 @@ export function classify(f: EffectFacts): EffectResult {
   }
   else if (clicksUp) key = "bezoekers"
   else if (clicksDown) key = "slechter"
+  else if (partly) { key = "wisselend"; lower() }
   else if (pv === "slechter") key = "slechter"
   else if (ctrUp && cd >= 3) key = "bezoekers"
   else if (ctrDown && !surge && cd <= -3) key = "slechter"
@@ -169,6 +179,7 @@ export function classify(f: EffectFacts): EffectResult {
     key = "gezien"
     reasons.unshift(`Gemiddelde positie ${nl(f.pagePosition, 1)}, maar slechts ${nl(rawCtr * 100, 1)}% klikt door.`)
   }
+  else if (conflict) key = "wisselend"
   else if (surge) key = "zichtbaar"
   else key = "gelijk"
   if (f.control) reasons.push(`Vergeleken met ${f.control.pages} niet-aangepaste pagina's${f.control.scope === "/" ? "" : ` onder ${f.control.scope}`}: die gingen in dezelfde periode ${f.control.ratio >= 1 ? "+" : ""}${Math.round((f.control.ratio - 1) * 100)}% in vertoningen. Daarvoor is gecorrigeerd.`)
@@ -178,7 +189,7 @@ export function classify(f: EffectFacts): EffectResult {
   let level = ORDER.indexOf(f.base)
   const cap = (max: Certainty, why: string) => { if (level > ORDER.indexOf(max)) level = ORDER.indexOf(max); cr.push(why) }
   if (!f.control) {
-    if (!f.corrected && (key === "zichtbaar" || key === "bezoekers" || key === "publiek")) cap("laag", "nog niet vergeleken met niet-aangepaste pagina's")
+    if (!f.corrected && (key === "zichtbaar" || key === "bezoekers" || key === "publiek" || (key === "wisselend" && surge))) cap("laag", "nog niet vergeleken met niet-aangepaste pagina's")
     else cap("redelijk", "nog niet vergeleken met niet-aangepaste pagina's")
   } else cr.push(`vergeleken met ${f.control.pages} niet-aangepaste pagina's`)
   if ((key === "bezoekers" || (key === "slechter" && clicksDown)) && f.countedClicks < 20) cap(f.countedClicks < 12 ? "laag" : "redelijk", `weinig klikken om op te bouwen (${f.countedClicks} geteld)`)

@@ -33,8 +33,8 @@ test("lagere gemiddelde positie bij veel meer vertoningen telt niet als slechter
   const focus = { label: "Gemiddelde positie", before: 9, after: 14, impBefore: 100, impAfter: 400, single: false }
   assert.equal(key({ impAfter: 900, focus }), "zichtbaar")
   assert.equal(key({ focus }), "slechter")
-  // Per zoekopdracht vergeleken gaat vóór het gemiddelde: ook bij groei kan de pagina echt gezakt zijn
-  assert.equal(key({ impAfter: 900, focus, same: same(8, 13) }), "slechter")
+  // Echt lager op dezelfde zoekopdrachten, maar veel vaker getoond en geen klikken verloren: wisselend, geen verlies
+  assert.equal(key({ impAfter: 900, focus, same: same(8, 13) }), "wisselend")
 })
 test("minimaal 20 vertoningen vóór en erna voor de positie", () => {
   assert.equal(sameVerdict(same(50, 16, { impBefore: 19 })), null)
@@ -120,4 +120,15 @@ test("positie met te weinig vertoningen telt niet mee en dat staat erbij", () =>
   const r = classify({ enough: true, impBefore: 938, impAfter: 898, clicksBefore: 0, clicksAfter: 2, rawImpAfter: 898, rawClicksAfter: 2, countedClicks: 1, pagePosition: null, same: null, focus: { label: "Positie op \"isolatie\"", before: 11.8, after: 17.3, impBefore: 12, impAfter: 9, single: true }, leads: null, ctr: null, control: null, corrected: false, shifted: null, offTopic: null, base: "redelijk", baseReasons: [], provisional: true } as any)
   assert.equal(r.key, "gelijk")
   assert.match(positionNote(r), /telt niet mee: minder dan 20/)
+})
+
+const apeldoorn = (over: object = {}) => classify({ enough: true, impBefore: 260, impAfter: 448, clicksBefore: 0, clicksAfter: 0, rawImpAfter: 448, rawClicksAfter: 0, countedClicks: 0, pagePosition: 25.9, same: { n: 5, better: 2, worse: 2, before: 30.8, after: 34.4, impBefore: 111, impAfter: 160, lostShare: 0 }, focus: { label: "Positie op \"dakisolatie\"", before: 16.6, after: 29.3, impBefore: 22, impAfter: 48, single: true }, leads: null, ctr: null, control: null, corrected: false, shifted: null, offTopic: null, base: "redelijk", baseReasons: [], provisional: true, ...over } as any)
+test("lager op het zoekwoord maar veel meer vertoningen is wisselend, geen verlies", () => {
+  const r = apeldoorn()
+  assert.equal(r.key, "wisselend")
+  assert.equal(learnOutcome({ ...r, certainty: "hoog" }), null)
+})
+test("lager over de hele linie zonder extra vertoningen blijft verslechterd", () => {
+  assert.equal(apeldoorn({ impAfter: 250, rawImpAfter: 250, same: { n: 5, better: 0, worse: 3, before: 20, after: 30, impBefore: 111, impAfter: 100, lostShare: 0 } }).key, "slechter")
+  assert.equal(apeldoorn({ clicksBefore: 20, clicksAfter: 5, rawClicksAfter: 5 }).key, "slechter")
 })
