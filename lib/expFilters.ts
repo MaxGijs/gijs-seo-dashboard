@@ -1,6 +1,6 @@
 // Experimenten in één oogopslag: elke meting (of familie) krijgt een of meer van deze kenmerken.
 // Ze sluiten elkaar niet uit: een lopende meting kan ook "actie nodig" zijn.
-import { addDaysIso, latestReport, measureDate } from "./measureLogic"
+import { addDaysIso, latestReport, measureDate, stillExtended } from "./measureLogic"
 import { RESULT, summarizeResults, type EffectResult } from "./effects"
 import { nextMeasurement } from "./experiment"
 import type { Experiment } from "./types"
@@ -34,7 +34,7 @@ export interface UnitFacts {
 export function unitFacts(members: Experiment[], today = new Date().toISOString().slice(0, 10)): UnitFacts {
   const flags = new Set<ExpFilter>()
   const reps = members.map(m => ({ m, r: latestReport(m) })).filter(x => !!x.r)
-  const outcomes = members.map(m => m.outcome)
+  const outcomes = members.map(m => (stillExtended(m as any) ? null : m.outcome))
   const open = outcomes.some(o => !o)
   if (open) flags.add("lopend")
   else if (!outcomes.every(o => o === "ongeldig" || o === "beinvloed")) flags.add("afgerond")

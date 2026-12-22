@@ -689,7 +689,7 @@ async function updateDetail(sc: ReturnType<typeof serviceSearchConsole>, m: Upda
     shiftFor(sc, [m.page], a, bw, w).catch(() => null),
   ])
   const topics = Object.keys(SERVICE_TERMS)
-  return { same: sameQueries(b, a, 28 / bw.days, 28 / w.days), control, shifted, offTopic: offTopicOf(b, a, `${m.page} ${m.queries.join(" ")}`, q => servicesIn(q, topics).length > 0, 28 / w.days) }
+  return { same: sameQueries(b, a), control, shifted, offTopic: offTopicOf(b, a, `${m.page} ${m.queries.join(" ")}`, q => servicesIn(q, topics).length > 0, 28 / w.days) }
 }
 
 async function withGa4<T extends object>(path: string, w: { start: string; end: string }, snap: T): Promise<T & { ga4?: any; ga4Error?: string }> {

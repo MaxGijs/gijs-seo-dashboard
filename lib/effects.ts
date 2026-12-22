@@ -38,10 +38,10 @@ export interface Shift { page: string; before: number; after: number }
 export interface OffTopic { share: number; impressions: number; examples: string[] }
 export interface EffectDetail { same: SameQueries | null; control: Control | null; shifted: Shift | null; offTopic: OffTopic | null }
 
-export const POSITION_MIN = 20          // vertoningen per 28 dagen, vóór én erna, om de positie te laten meetellen
+export const POSITION_MIN = 20          // echt getelde vertoningen, vóór én erna, om de positie te laten meetellen (niet omgerekend)
 const r1 = (n: number) => Math.round(n * 10) / 10
 
-export function sameQueries(before: QueryNum[], after: QueryNum[], scaleBefore = 1, scaleAfter = 1): SameQueries | null {
+export function sameQueries(before: QueryNum[], after: QueryNum[]): SameQueries | null {
   const b = new Map(before.filter(q => q.impressions > 0 && q.position !== null).map(q => [q.query, q]))
   const a = new Map(after.filter(q => q.impressions > 0 && q.position !== null).map(q => [q.query, q]))
   if (!b.size) return null
@@ -57,7 +57,7 @@ export function sameQueries(before: QueryNum[], after: QueryNum[], scaleBefore =
     if (x.position! <= q.position! - step) better++
     else if (x.position! >= q.position! + step) worse++
   }
-  return { n, better, worse, before: wsum ? r1(pb / wsum) : 0, after: wsum ? r1(pa / wsum) : 0, impBefore: Math.round(impBefore * scaleBefore), impAfter: Math.round(impAfter * scaleAfter), lostShare: top * scaleBefore >= POSITION_MIN ? Math.round((lost / top) * 100) / 100 : 0 }
+  return { n, better, worse, before: wsum ? r1(pb / wsum) : 0, after: wsum ? r1(pa / wsum) : 0, impBefore, impAfter, lostShare: top >= POSITION_MIN ? Math.round((lost / top) * 100) / 100 : 0 }
 }
 
 export type Verdict = "beter" | "slechter" | "gelijk" | null

@@ -18,7 +18,7 @@ import { familyOutcome, goalOf, KIND_META, nextMeasurement, OUTCOME_META, type E
 import type { Task } from "@/lib/types"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
 import { effectOf, summarizeResults } from "@/lib/effects"
-import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, type Advice, type StatusKey } from "@/lib/measureLogic"
+import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, stillExtended, type Advice, type StatusKey } from "@/lib/measureLogic"
 import { normalize } from "@/lib/format"
 import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
 import { useNewMeasurements } from "@/lib/useNewMeasurements"
@@ -213,6 +213,7 @@ export const changedOf = (e: Experiment): string[] => e.changed_pages || []
 export const pagesOf = (e: Experiment) => { const c = changedOf(e); return [...new Set((c.length ? c : [e.baseline?.targetPage, e.page, ...(e.target_pages || [])]).filter((p): p is string => typeof p === "string" && !!p))] }
 export function unitStatus(u: Unit): StatusKey {
   if (u.members.length === 1) return statusOf(u.members[0])
+  if (u.members.some(m => stillExtended(m as any))) return "verlengd"
   if (u.members.every(m => m.outcome)) { const o = familyOutcome(u.members.map(m => m.outcome as Outcome)); return o === "succesvol" ? "positief" : o === "niet_succesvol" ? "negatief" : o === "onduidelijk" ? "neutraal" : "afgerond" }
   const st = u.members.map(statusOf)
   return st.includes("verlengd") ? "verlengd" : st.includes("vroeg") ? "vroeg" : "wacht"

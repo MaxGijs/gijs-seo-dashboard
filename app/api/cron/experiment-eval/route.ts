@@ -9,7 +9,7 @@ import { readChecks } from "@/lib/server/checks"
 import { measureScoped, targetsOf } from "@/lib/server/scopedMeasure"
 import { learnOutcome } from "@/lib/effects"
 import { changedPages } from "@/lib/server/effectDetail"
-import { CRAWL_DAY, crawlState, EARLY_DAY, evaluate, EXTENDED_DAY, FINAL_DAY, LAG, NOT_ENOUGH, outcomeFromReport } from "@/lib/measureLogic"
+import { CRAWL_DAY, crawlState, EARLY_DAY, evaluate, EXTENDED_DAY, FINAL_DAY, LAG, NOT_ENOUGH, outcomeFromReport, stillExtended } from "@/lib/measureLogic"
 import { addDaysIso, conversionVerdict, conversionWindows } from "@/lib/server/conversion"
 import { adviceStatusFor, finalOutcome, MIN_IMPRESSIONS, type ExpKind, type Outcome } from "@/lib/experiment"
 
@@ -299,7 +299,9 @@ export async function GET(request: Request) {
     if (error) throw error
 
     const changed = await changedPages(supabase).catch(() => new Set<string>())
-    for (const exp of experiments || []) {
+    // Eerder te vroeg afgesloten metingen (te weinig data op dag 28) krijgen alsnog hun meting na 56 dagen
+    const { data: closed } = await supabase.from("seo_experiments").select("*").eq("outcome", "gevolgd").eq("kind", "meting").is("result_56d", null).lte("changed_at", daysAgo(EXTENDED_DAY))
+    for (const exp of [...(experiments || []), ...(closed || []).filter(e => stillExtended(e as any))]) {
       results.checked++
       try {
         const done = await evaluateOne(supabase, exp, changed)

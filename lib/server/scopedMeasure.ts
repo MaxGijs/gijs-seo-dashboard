@@ -130,7 +130,7 @@ export async function measureScoped(exp: any, day: number, metric: "position" | 
       pages.length ? shiftFor(sc, pages, la, bw, aw).catch(() => null) : Promise.resolve(null),
     ])
     const topics = Object.keys(SERVICE_TERMS)
-    const detail: EffectDetail = { same: sameQueries(lb, la, k, k), control, shifted, offTopic: pages.length ? offTopicOf(lb, la, `${pages.join(" ")} ${queries.join(" ")}`, q => servicesIn(q, topics).length > 0, k) : null }
+    const detail: EffectDetail = { same: sameQueries(lb, la), control, shifted, offTopic: pages.length ? offTopicOf(lb, la, `${pages.join(" ")} ${queries.join(" ")}`, q => servicesIn(q, topics).length > 0, k) : null }
     return {
       detail, scope, pages, queries, beforeWindow: bw, afterWindow: aw,
       before: totals(b.total, pages.length ? visible(b.perQuery) : queries.length),

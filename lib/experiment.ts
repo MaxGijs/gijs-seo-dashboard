@@ -177,7 +177,7 @@ export interface FinalInput {
 // null = nog geen oordeel (verder meten). Conclusie op dag 28; dag 56 alleen na verlenging.
 export function finalOutcome(i: FinalInput): Outcome | null {
   if (i.kind === "validatie") return i.verdict
-  if (i.kind === "meting") return i.day >= FINAL_DAYS ? "gevolgd" : null
+  if (i.kind === "meting") return i.day >= FINAL_DAYS && !(i.extend && i.day < EXTEND_DAYS) ? "gevolgd" : null
   if (i.day < FINAL_DAYS) return null
   if (i.invalid) return "ongeldig"
   if (i.day < EXTEND_DAYS && i.extend) return null

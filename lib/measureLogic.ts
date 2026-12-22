@@ -199,8 +199,8 @@ function resultFrom(s: Scoped | null, day: number, metric: "position" | "ctr", e
     enough, impBefore: Math.round(b.impressions * k), impAfter: Math.round((a.impressions * k) / g), clicksBefore: r1(b.clicks * k), clicksAfter: r1((a.clicks * k) / g),
     rawImpAfter: Math.round(a.impressions * k), rawClicksAfter: r1(a.clicks * k), countedClicks: b.clicks + a.clicks,
     pagePosition: s && s.scope !== "zoekwoord" ? a.position : null,
-    same: d?.same ?? sameQueries(nums("before"), nums("after"), k, k),
-    focus: s && metric !== "ctr" ? { label: s.main.label, before: s.main.before, after: s.main.after, impBefore: tracked ? tracked.before.impressions * k : null, impAfter: tracked ? tracked.after.impressions * k : null, single: single || s.scope === "zoekwoord" } : null,
+    same: d?.same ?? sameQueries(nums("before"), nums("after")),
+    focus: s && metric !== "ctr" ? { label: s.main.label, before: s.main.before, after: s.main.after, impBefore: tracked ? tracked.before.impressions : null, impAfter: tracked ? tracked.after.impressions : null, single: single || s.scope === "zoekwoord" } : null,
     ctr: metric === "ctr" ? { before: b.ctr, after: a.ctr } : null,
     control: d?.control ?? null, corrected: false, shifted: d?.shifted ?? null, offTopic: d?.offTopic ?? null,
     base, baseReasons, provisional,
@@ -412,7 +412,11 @@ export function conclusionOf(e: ExpLike): { result: Record<string, any>; report:
   return null
 }
 
+// Een meting (zonder oordeel) met te weinig data op dag 28 loopt door tot dag 56, ook als hij al als "gevolgd" is afgesloten
+export const stillExtended = (e: ExpLike) => e.outcome === "gevolgd" && isNew(e.result_28d) && !!(e.result_28d.report?.extend || e.result_28d.extend) && !isNew(e.result_56d)
+
 export function statusOf(e: ExpLike): StatusKey {
+  if (stillExtended(e)) return "verlengd"
   const o = e.outcome
   if (o === "succesvol") return "positief"
   if (o === "niet_succesvol") return "negatief"
@@ -427,7 +431,7 @@ export function statusOf(e: ExpLike): StatusKey {
 
 // Volgende meetmoment: 7 (crawl), 14, 28, en 56 alleen bij verlenging
 export function nextCheckpoint(e: ExpLike, today = new Date().toISOString().slice(0, 10)): { day: number; date: string; label: string } | null {
-  if (e.outcome) return null
+  if (e.outcome && !stillExtended(e)) return null
   const age = Math.floor((new Date(`${today}T12:00:00Z`).getTime() - new Date(`${e.changed_at.slice(0, 10)}T12:00:00Z`).getTime()) / 86400000)
   const at = (day: number, label: string) => ({ day, date: measureDate(e.changed_at, day), label })
   if (!e.result_7d && !e.result_14d && age < EARLY_DAY) return at(CRAWL_DAY, "signaleringsmeting")

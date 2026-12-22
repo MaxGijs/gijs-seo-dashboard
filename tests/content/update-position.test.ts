@@ -81,7 +81,7 @@ test("bijgewerkte pagina: gecorrigeerd voor niet-aangepaste pagina's", () => {
 test("bijgewerkte pagina: smalle basis is geen winst en telt niet mee", () => {
   const condens = judgeUpdate(upd(snap(504, 0, 34.7, 19, 56.4), snap(373, 0, 27.2, 46, 20.4), 14))
   assert.notEqual(condens.outcome, "succesvol")
-  const dak = judgeUpdate(upd(snap(174, 0, 34.8, 46, 50.1), snap(81, 1, 28.1, 5, 16.2), 14))
+  const dak = judgeUpdate(upd(snap(174, 0, 34.8, 46, 50.1), snap(162, 1, 28.1, 11, 16.2), 14))
   assert.notEqual(dak.outcome, "succesvol")
   assert.notEqual(updateEvidence(judgeUpdate(upd(snap(238, 1, 6.7, 0, null), snap(940, 2, 12, 0, null), 28))), "telt mee")
 })
@@ -102,4 +102,16 @@ test("SEO: oude meting zonder uitkomst wordt afgeleid uit de opgeslagen cijfers"
   const x = withResult({ ...old, effect: "positief", headline: "Positief effect." } as any)
   assert.equal(x.result!.key, "zichtbaar"); assert.equal(x.effect, "neutraal")
   assert.match(x.headline, /Meer zichtbaar/)
+})
+
+import { finalOutcome } from "../../lib/experiment"
+import { nextCheckpoint, statusOf } from "../../lib/measureLogic"
+test("meting met te weinig data op dag 28 loopt door tot dag 56", () => {
+  const f = { kind: "meting" as const, verdict: null, enoughData: false, invalid: false, influenced: false }
+  assert.equal(finalOutcome({ ...f, day: 28, extend: true }), null)
+  assert.equal(finalOutcome({ ...f, day: 28, extend: false }), "gevolgd")
+  assert.equal(finalOutcome({ ...f, day: 56, extend: true }), "gevolgd")
+  const e = { changed_at: "2026-11-19", outcome: "gevolgd", result_14d: { report: {} }, result_28d: { v: 2, report: { extend: true } } }
+  assert.equal(statusOf(e), "verlengd")
+  assert.equal(nextCheckpoint(e, "2026-12-22")?.day, 56)
 })

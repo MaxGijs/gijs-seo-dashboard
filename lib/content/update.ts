@@ -98,7 +98,7 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
     enough: c.enough, impBefore: c.impBefore, impAfter: c.impAfter, clicksBefore: c.clicksBefore, clicksAfter: c.clicksAfter,
     rawImpAfter: c.impAfterRaw, rawClicksAfter: c.clicksAfterRaw, countedClicks: m.baseline.page.clicks + p.page.clicks,
     pagePosition: p.page.position, same: p.detail?.same ?? null,
-    focus: m.queries.length && c.qImpBefore > 0 ? { label: "Gemiddelde positie op de zoekwoorden van deze kans", before: m.baseline.queries.position, after: p.queries.position, impBefore: c.qImpBefore, impAfter: c.qImpAfterRaw, single: false } : null,
+    focus: m.queries.length && c.qImpBefore > 0 ? { label: "Gemiddelde positie op de zoekwoorden van deze kans", before: m.baseline.queries.position, after: p.queries.position, impBefore: m.baseline.queries.impressions, impAfter: p.queries.impressions, single: false } : null,
     leads: lb !== null && la !== null ? { before: lb, after: la } : null,
     control: p.detail?.control ?? null, corrected: !!p.growth, shifted: p.detail?.shifted ?? null, offTopic: p.detail?.offTopic ?? null,
     base, baseReasons, provisional: !final,
