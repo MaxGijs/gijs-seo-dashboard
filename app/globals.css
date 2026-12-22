@@ -18,7 +18,6 @@
   --error: #b23225; --error-bg: #fbecea;
   --info: #4a4f4d; --info-bg: #eff2f1;
   --progress: #4a7212; --progress-bg: #f1f8e3; --progress-dot: #7fb52e; /* lichtgroen: goed op weg */
-  --mixed: #7a6000; --mixed-bg: #fdf8d9; --mixed-dot: #e8bf00; /* geel: geen duidelijk verschil of wisselend */
   /* Semantisch */
   --text: var(--grey-800); --text-heading: var(--green-800); --text-muted: var(--grey-600); --text-subtle: #6a706e; /* AA op wit en canvas */
   --surface-canvas: #f3f5f4; --surface-card: var(--white); --border: var(--grey-200); --border-subtle: var(--grey-100);
@@ -187,7 +186,6 @@ img, svg { display: block; max-width: 100%; }
 .tone-neutral { background: var(--grey-100); color: var(--grey-600); }
 .tone-info { background: var(--info-bg); color: var(--info); }
 .tone-progress { background: var(--progress-bg); color: var(--progress); }
-.tone-mixed { background: var(--mixed-bg); color: var(--mixed); }
 .tone-accent { background: var(--accent-100); color: var(--accent-800); }
 .tone-success { background: var(--success-bg); color: var(--success); }
 .tone-warning { background: var(--warning-bg); color: var(--warning); }
@@ -2078,23 +2076,20 @@ table .badge[class*="tone-"] svg { display: none; }
 .plan-optional { margin-top: 12px; }
 .plan-optional .plan-fields { margin-top: 8px; }
 
-/* Uitkomsten: zelfde kleur per groep (groen, lichtgroen, geel, oranje, rood; grijs = nog geen oordeel) */
-.news-dot-progress { background: var(--progress-dot); } .news-dot-mixed { background: var(--mixed-dot); }
+/* Uitkomsten: zelfde kleur per groep (donkergroen, lichtgroen, oranje, rood; grijs = geen verschil of te weinig data) */
+.news-dot-progress { background: var(--progress-dot); }
 .news-dot-warning { background: var(--warning-dot); }
 .verdict-box.tone-progress { background: var(--progress-bg); border-left-color: var(--progress-dot); }
-.verdict-box.tone-mixed { background: var(--mixed-bg); border-left-color: var(--mixed-dot); }
 .verdict-box.tone-warning { background: var(--warning-bg); border-left-color: var(--warning-dot); }
 .verdict-box { color: inherit; }
-.mr-headline.result-success { color: var(--success); } .mr-headline.result-progress { color: var(--progress); } .mr-headline.result-mixed { color: var(--mixed); }
+.mr-headline.result-success { color: var(--success); } .mr-headline.result-progress { color: var(--progress); }
 .mr-headline.result-warning { color: var(--warning); } .mr-headline.result-error { color: var(--error); }
 .conclusion-box.is-neutral { background: var(--grey-050, #f6f8f7); border-left-color: var(--grey-400); }
 .conclusion-box.is-progress { background: var(--progress-bg); border-left-color: var(--progress-dot); }
-.conclusion-box.is-mixed { background: var(--mixed-bg); border-left-color: var(--mixed-dot); }
 .conclusion-box.is-warning { background: var(--warning-bg); border-left-color: var(--warning-dot); }
 .conclusion-box.is-error { background: var(--error-bg); border-left-color: var(--error); }
 .conclusion-box .conclusion-title { color: var(--text-heading); }
 table .badge.tone-progress::before { background: var(--progress-dot) !important; }
-table .badge.tone-mixed::before { background: var(--mixed-dot) !important; }
 
 /* Uitleg bij een meting: waarom, wat gemeten, wat volgt, hoe zeker */
 .mx { font-size: var(--fs-sm); min-width: 0; }
