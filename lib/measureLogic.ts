@@ -13,7 +13,7 @@
 // Beoordeeld wordt alleen wat de wijziging raakt: de aangepaste pagina's en de relevante zoekopdrachten,
 // niet de hele website. Geen data is nooit "nul resultaat", maar "onvoldoende data".
 
-import { classify, effectOf, RESULT, sameQueries, type EffectDetail, type EffectResult } from "./effects"
+import { classify, effectOf, positionNote, RESULT, sameQueries, type EffectDetail, type EffectResult } from "./effects"
 
 export const LAG = 3
 export const CRAWL_DAY = 7
@@ -228,9 +228,9 @@ export function withResult(rep: Report, scoped?: Scoped | null, changedAt?: stri
     ...out, status: rep.final ? (out.effect as StatusKey) : rep.status,
     advice: out.effect === "positief" ? "behouden" : out.effect === "negatief" ? "onderzoeken" : !rep.final ? "verder meten" : result.key === "zichtbaar" ? "behouden" : result.key === "gelijk" ? "opnieuw optimaliseren" : "onderzoeken",
     headline: rep.final ? `${o.label}.` : `Eerste beoordeling: ${o.label.toLowerCase()}.`,
-    explanation: rep.final ? `Na ${rep.day} dagen: ${o.meaning}` : `Voorlopig resultaat na ${rep.day} dagen, geen conclusie. ${o.meaning}${until}`,
+    explanation: rep.final ? `Na ${rep.day} dagen: ${o.meaning}${positionNote(result)}` : `Voorlopig resultaat na ${rep.day} dagen, geen conclusie. ${o.meaning}${positionNote(result)}${until}`,
     next: rep.final ? o.next : `Laat de aangepaste pagina's liever ongemoeid tot de eindmeting.${out.effect === "negatief" ? " Kijk intussen of er iets anders aan de pagina is veranderd; draai de wijziging nog niet terug." : ""}`,
-    contribution: result.key === "gelijk" ? "Niet zichtbaar: de verandering valt binnen de normale schommeling." : `Mogelijk: de verandering valt samen met de wijziging${result.certainty === "laag" ? ", maar de zekerheid is laag" : ""}.`,
+    contribution: result.key === "gelijk" ? "Niet zichtbaar: geen verschil dat groot genoeg is om als effect te tellen." : `Mogelijk: de verandering valt samen met de wijziging${result.certainty === "laag" ? ", maar de zekerheid is laag" : ""}.`,
   }
 }
 
@@ -338,7 +338,7 @@ export function evaluate(i: EvalInput): Report {
     : [posRow, `vertoningen ${nl(beforeImp)} → ${nl(afterImp)}`, `klikken ${nl(s.before.clicks)} → ${nl(s.after.clicks)}`].filter(Boolean).join("; ") + "."
   const contribution = i.otherChanges.length ? "Niet aan één wijziging toe te schrijven: in dezelfde periode is de pagina ook op een andere manier aangepast."
     : effect === "onvoldoende" ? "Nog niet te beoordelen."
-    : effect === "neutraal" ? (result.key === "gelijk" ? "Niet zichtbaar: de verandering valt binnen de normale schommeling." : "Mogelijk: de verandering valt samen met de wijziging, maar levert nog geen winst op.")
+    : effect === "neutraal" ? (result.key === "gelijk" ? "Niet zichtbaar: geen verschil dat groot genoeg is om als effect te tellen." : "Mogelijk: de verandering valt samen met de wijziging, maar levert nog geen winst op.")
     : `Mogelijk: de ${effect === "positief" ? "verbetering" : "verslechtering"} valt samen met de wijziging en is groter dan de normale schommeling${level === "laag" ? ", maar de gegevens zijn beperkt" : ""}.`
 
   // ── Vervolgadvies (concreet, ook na 14 dagen) ──
@@ -358,7 +358,7 @@ export function evaluate(i: EvalInput): Report {
     headline = crawlPending ? "Wacht op verwerking door Google." : `Eerste beoordeling: ${sig}.`
     explanation = crawlPending
       ? `Google heeft de aangepaste pagina's nog niet opnieuw verwerkt, dus er is nog geen inhoudelijk oordeel. De eindmeting volgt rond ${finalDate}.`
-      : `Voorlopig resultaat na 14 dagen, geen conclusie. ${effect === "onvoldoende" ? "Er zijn nog te weinig vertoningen; dat zegt niets over of de wijziging werkt." : out.meaning} De eindmeting volgt rond ${finalDate}.`
+      : `Voorlopig resultaat na 14 dagen, geen conclusie. ${effect === "onvoldoende" ? "Er zijn nog te weinig vertoningen; dat zegt niets over of de wijziging werkt." : `${out.meaning}${positionNote(result)}`} De eindmeting volgt rond ${finalDate}.`
     next = advice === "behouden" ? `Behouden. De pagina is weer vrij om verder aan te werken; doe je dat vóór ${finalDate}, dan wordt de eindmeting als "mogelijk beïnvloed" gemarkeerd.`
       : advice === "onderzoeken" ? `Onderzoeken: kijk of er iets anders aan de pagina is veranderd${otherUrl ? ` en waarom Google voor het zoekwoord ${otherUrl} toont` : ""}. Draai de wijziging nog niet terug; de eindmeting volgt rond ${finalDate}.`
       : `Verder meten: laat de aangepaste pagina's ongemoeid tot de eindmeting rond ${finalDate}.`
@@ -375,7 +375,7 @@ export function evaluate(i: EvalInput): Report {
   } else {
     status = effect
     headline = `${out.label}.`
-    explanation = `Na ${i.day} dagen: ${out.meaning}`
+    explanation = `Na ${i.day} dagen: ${out.meaning}${positionNote(result)}`
     next = `${out.next}${otherUrl && advice === "onderzoeken" ? ` Kijk ook waarom Google ${otherUrl} toont.` : ""}`
   }
   if (otherUrl) why.push(`Google toont voor "${ranking!.query}" vooral ${otherUrl} in plaats van de aangepaste pagina. Dat is een signaal om te onderzoeken, geen bewijs dat het experiment verkeerd is ingesteld.`)

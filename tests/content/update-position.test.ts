@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { judgeUpdate, updateEvidence } from "../../lib/content/update"
-import { classify, learnOutcome, offTopicOf, sameQueries, sameVerdict, summarizeResults, type EffectFacts } from "../../lib/effects"
+import { classify, positionNote, learnOutcome, offTopicOf, sameQueries, sameVerdict, summarizeResults, type EffectFacts } from "../../lib/effects"
 import { evaluate, withResult } from "../../lib/measureLogic"
 
 const facts = (o: Partial<EffectFacts>): EffectFacts => ({
@@ -114,4 +114,10 @@ test("meting met te weinig data op dag 28 loopt door tot dag 56", () => {
   const e = { changed_at: "2026-11-19", outcome: "gevolgd", result_14d: { report: {} }, result_28d: { v: 2, report: { extend: true } } }
   assert.equal(statusOf(e), "verlengd")
   assert.equal(nextCheckpoint(e, "2026-12-22")?.day, 56)
+})
+
+test("positie met te weinig vertoningen telt niet mee en dat staat erbij", () => {
+  const r = classify({ enough: true, impBefore: 938, impAfter: 898, clicksBefore: 0, clicksAfter: 2, rawImpAfter: 898, rawClicksAfter: 2, countedClicks: 1, pagePosition: null, same: null, focus: { label: "Positie op \"isolatie\"", before: 11.8, after: 17.3, impBefore: 12, impAfter: 9, single: true }, leads: null, ctr: null, control: null, corrected: false, shifted: null, offTopic: null, base: "redelijk", baseReasons: [], provisional: true } as any)
+  assert.equal(r.key, "gelijk")
+  assert.match(positionNote(r), /telt niet mee: minder dan 20/)
 })

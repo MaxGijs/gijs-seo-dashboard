@@ -22,7 +22,7 @@ export const RESULT: Record<ResultKey, { label: string; group: ResultGroup; tone
   gezien: R("Gezien, niet aangeklikt", "verbeteren", "De pagina staat op pagina 1 en wordt vaak getoond, maar bijna niemand klikt.", "Maak de title en meta description aantrekkelijker, zodat ze beter aansluiten op de zoekvraag."),
   publiek: R("Verkeerd publiek", "verbeteren", "De pagina wordt vaker getoond, maar vooral op zoekopdrachten die niet bij deze pagina passen.", "Richt de tekst en de title scherper op de vraag van woningeigenaren."),
   verschoven: R("Verschoven van een andere pagina", "verbeteren", "Een andere pagina van jullie verloor vertoningen op dezelfde zoekopdrachten. De winst is dus (deels) verplaatst.", "Kies welke pagina de vraag moet beantwoorden: voeg ze samen of maak het verschil duidelijker."),
-  gelijk: R("Geen duidelijk effect", "neutraal", "De verandering valt binnen de normale schommeling.", "Niet terugdraaien, maar besteed de tijd aan andere kansen of probeer een grotere aanpassing."),
+  gelijk: R("Geen duidelijk effect", "neutraal", "Er is geen verschil dat groot genoeg is om als effect te tellen.", "Niet terugdraaien, maar besteed de tijd aan andere kansen of probeer een grotere aanpassing."),
   slechter: R("Verslechterd", "verlies", "De pagina krijgt minder klikken of staat lager op dezelfde zoekopdrachten dan vóór de aanpassing.", "Zoek uit wat er veranderde en overweeg de aanpassing (deels) terug te draaien."),
   "geen-data": R("Te weinig data", "neutraal", "Er zijn te weinig vertoningen om iets te concluderen. Dat betekent niet dat de aanpassing niet werkte.", "Verder meten."),
 }
@@ -103,6 +103,9 @@ export interface EffectFacts {
 }
 export interface EffectResult { key: ResultKey; certainty: Certainty; reasons: string[]; certaintyReasons: string[] }
 
+// Positieverschil dat wel opvalt in de tabel maar op te weinig vertoningen rust
+export const positionNote = (r: EffectResult) => { const x = r.reasons.find(t => t.includes("maar telt niet mee: minder dan")); return x ? ` ${x}` : "" }
+
 const nl = (n: number, d = 0) => n.toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d })
 const ORDER: Certainty[] = ["laag", "redelijk", "hoog"]
 
@@ -132,7 +135,8 @@ export function classify(f: EffectFacts): EffectResult {
       fv = null
       reasons.push(`${fo.label} zakte van ${nl(fo.before, 1)} naar ${nl(fo.after, 1)}, maar dat kan komen door nieuwe zoekopdrachten die lager binnenkomen. Daarom telt dit niet mee.`)
     } else reasons.push(`${fo.label}: ${nl(fo.before, 1)} → ${nl(fo.after, 1)}.`)
-  }
+  } else if (fo && fo.before !== null && fo.after !== null && Math.abs(fo.after - fo.before) >= positionStep(fo.before))
+    reasons.push(`${fo.label} ging van ${nl(fo.before, 1)} naar ${nl(fo.after, 1)}, maar telt niet mee: minder dan ${POSITION_MIN} vertoningen vóór of erna.`)
   const conflict = !!sv && !!fv && ((sv === "beter" && fv === "slechter") || (sv === "slechter" && fv === "beter"))
   // Een gemiddelde is alleen een noodgreep als de vergelijking per zoekopdracht ontbreekt
   const pv: Verdict = conflict ? "gelijk" : fo && !fo.single && sv ? sv : sv === "beter" || sv === "slechter" ? sv : fv ?? sv
