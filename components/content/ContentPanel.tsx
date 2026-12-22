@@ -884,8 +884,9 @@ function MomentPicker<K extends string>({ options, value, onChange }: { options:
 }
 
 // Conclusie bij een bijgewerkte pagina: het eindoordeel volgens de vaste regel, met de volgende stap
-function updateConclusion(outcome: "succesvol" | "niet_succesvol" | "onduidelijk", day: number, reasons: string[]): Conclusion {
+function updateConclusion(outcome: "succesvol" | "niet_succesvol" | "onduidelijk", day: number, reasons: string[], nuance?: string | null): Conclusion {
   const facts = reasons.filter(r => !/^Ter informatie/.test(r)).slice(0, 4)
+  if (outcome === "succesvol" && nuance) return { day, verdict: "Positief: de pagina is veel zichtbaarder geworden, al is de gemiddelde positie lager.", facts, meaning: "Google toont de pagina nu bij veel meer zoekopdrachten. De nieuwe komen er laag bij en drukken het gemiddelde; dat is normaal en geen achteruitgang.", next: "Zo laten. Wil je meer klikken, versterk dan de pagina op de nieuwe zoekopdrachten die al vertoningen krijgen (die staan bij SEO-analyses voor deze pagina)." }
   if (outcome === "succesvol") return { day, verdict: "Geslaagd: de aanpassing heeft de pagina verbeterd.", facts, meaning: "Deze manier van bijwerken werkt voor deze pagina.", next: "Zo laten. Dezelfde aanpak is een goede kandidaat voor vergelijkbare pagina's; het systeem neemt dit mee in de lessen." }
   if (outcome === "niet_succesvol") return { day, verdict: "Niet geslaagd: de pagina deed het na de aanpassing slechter.", facts, meaning: "De aanpassing heeft deze pagina niet geholpen, of er speelde iets anders mee.", next: "Kijk wat er precies veranderd is en of iets anders meespeelde (zie hierboven). Overweeg het belangrijkste deel terug te zetten of anders aan te vullen, en meet dan opnieuw." }
   return { day, verdict: "Geen duidelijk effect: de verandering valt binnen de normale schommeling.", facts, meaning: "De aanpassing heeft deze pagina niet merkbaar beter of slechter gemaakt.", next: "Niet verder aan deze pagina sleutelen op basis van deze meting; besteed de tijd aan andere kansen." }
@@ -918,7 +919,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
   const lastCol = [...cols].reverse().find(c => c.p)?.d ?? cols[0]?.d
   const [focusCol, setFocusCol] = useState<number | undefined>(undefined)
   const vc = narrow ? cols.filter(c => c.d === (focusCol ?? lastCol)) : cols
-  const label = !m?.baseline ? "Nulmeting volgt" : !j?.outcome ? "Meting loopt" : j.final ? OUTCOME_META[j.outcome].label : `Voorlopig: ${OUTCOME_META[j.outcome].label.toLowerCase()}`
+  const label = !m?.baseline ? "Nulmeting volgt" : !j?.outcome ? "Meting loopt" : `${j.final ? OUTCOME_META[j.outcome].label : `Voorlopig: ${OUTCOME_META[j.outcome].label.toLowerCase()}`}${j.nuance ? ` (${j.nuance})` : ""}`
   const tone = j?.outcome && j.final ? OUTCOME_META[j.outcome].tone : "neutral"
   return (
     <>
@@ -947,7 +948,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
         </table>
       )}
       </div>
-      {j?.final && j.outcome && j.at && <ConclusionBox c={updateConclusion(j.outcome, j.at, j.reasons)} />}
+      {j?.final && j.outcome && j.at && <ConclusionBox c={updateConclusion(j.outcome, j.at, j.reasons, j.nuance)} />}
       <p className="field-hint"><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Gemeten op {m?.page || idea.target_page || "de pagina"}{m?.queries.length ? `, zoekwoorden: ${m.queries.slice(0, 5).map(q => `"${q}"`).join(", ")}${m.queries.length > 5 ? ` en ${m.queries.length - 5} meer` : ""}` : ""}. Ervóór = de 28 dagen vóór de aanpassing; na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen. Klikken en vertoningen zijn omgerekend naar 28 dagen en gecorrigeerd voor groei of krimp van de hele site. {UPDATE_RULE}</p>
     </>
   )

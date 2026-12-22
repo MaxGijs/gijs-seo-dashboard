@@ -136,7 +136,7 @@ function UnitDetail({ u, task, byKey, openTask, hit }: { u: Unit; task?: Task; b
       const url = pagesOf(m)[0] || null, name = placeOf(url) || pointName(m, t) || subjectOf(m, t)
       return <span className="flex flex-col">{t ? <button type="button" className="link-btn text-left" onClick={ev => { ev.stopPropagation(); openTask(t.key) }}>{name}</button> : <b className="font-semibold">{name}</b>}{url && <span className="text-xs text-subtle break-all">{url}</span>}</span>
     } },
-    { id: "signaal", header: "Signaal", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <StatusDot tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}</StatusDot> : <StatusDot tone={STATUS[statusOf(m)].tone}>{STATUS[statusOf(m)].label}</StatusDot> } },
+    { id: "signaal", header: "Signaal", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <StatusDot tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}{rep.nuance ? <span className="text-subtle"> · {rep.nuance}</span> : null}</StatusDot> : <StatusDot tone={STATUS[statusOf(m)].tone}>{STATUS[statusOf(m)].label}</StatusDot> } },
     { id: "laatste", header: "Laatste meting", meta: { priority: 2, label: "Laatste meting" }, cell: ({ row: { original: { m } } }) => {
       const rep = latestReport(m)
       if (!rep) { const n = nextMeasurement(m as any); return <span className="text-subtle">{n ? `dag ${n.days}: ${dateShort(n.date)}` : "—"}</span> }
@@ -207,7 +207,11 @@ function SeoTab() {
     { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <StatusDot tone={st.tone}>{st.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[170px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
-      if (sig) { const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null; return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="whitespace-nowrap text-subtle"> · dag {f.lastDay}</span>}</span> }
+      if (sig) {
+        const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null
+        const nuance = u.members.length === 1 ? latestReport(u.members[0])?.nuance : null
+        return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="whitespace-nowrap text-subtle"> · dag {f.lastDay}</span>}{nuance && <span className="block text-xs text-subtle">{nuance}</span>}</span>
+      }
       return o ? <span>{OUTCOME_META[o]?.label || "Afgerond"}</span> : <span className="text-subtle">nog geen meting</span>
     } },
     { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: u } }) => {

@@ -78,8 +78,9 @@ export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Dat
     const p = pts[0]
     if (p) { last = `Dag ${p.days}: ${nf(p.page.impressions)} vertoningen, ${nf(p.page.clicks)} klikken`; lastDate = p.measured_at.slice(0, 10) }
     const j = m ? judgeUpdate(m) : null
-    if (m?.outcome) { status = { label: UPDATE_OUTCOME[m.outcome].label, tone: UPDATE_OUTCOME[m.outcome].tone }; flags.add("afgerond"); if (m.outcome === "niet_succesvol") flags.add("actie") }
-    else { status = { label: j?.outcome ? `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}` : "Lopend", tone: "info" }; flags.add("lopend") }
+    const nu = j?.nuance ? ` (${j.nuance})` : ""
+    if (m?.outcome) { status = { label: `${UPDATE_OUTCOME[m.outcome].label}${m.outcome === "succesvol" ? nu : ""}`, tone: UPDATE_OUTCOME[m.outcome].tone }; flags.add("afgerond"); if (m.outcome === "niet_succesvol") flags.add("actie") }
+    else { status = { label: j?.outcome ? `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}${nu}` : "Lopend", tone: "info" }; flags.add("lopend") }
     if (m && !m.outcome) { const n = nextMilestone(m, m.changed_at || i.published_at!.slice(0, 10)); next = n ? { date: n.date, days: n.days } : null }
     if (m?.evidence === "te weinig data") flags.add("onvoldoende")
     if (pts.some(x => x!.confounders?.length)) { flags.add("beinvloed"); warning = `Beïnvloed: ${pts.flatMap(x => x!.confounders || []).slice(0, 2).join("; ")}` }

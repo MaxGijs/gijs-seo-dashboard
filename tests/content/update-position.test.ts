@@ -10,7 +10,8 @@ const m = (base: any, p: any, queries = ["q1", "q2"]) => ({ baseline: base, poin
 
 test("veel meer vertoningen en lagere gemiddelde positie: niet slechter (mix-effect)", () => {
   const j = judgeUpdate(m(snap(400, 10, 12, 100, 9), snap(900, 11, 14, 400, 14)))
-  assert.notEqual(j.outcome, "niet_succesvol")
+  assert.equal(j.outcome, "succesvol")
+  assert.equal(j.nuance, "meer zichtbaar, gemiddelde positie lager")
   assert.ok(j.reasons.some(r => /meer zoekopdrachten/.test(r)))
 })
 
@@ -45,7 +46,15 @@ test("SEO, positie van de hele pagina: lager door veel meer vertoningen telt nie
   }) as any
   const base = { day: 28, metric: "position" as const, changedAt: "2026-11-20", crawl: { state: "verwerkt", total: 1, crawled: 1 } as any, otherChanges: [], context: [] }
   const mix = evaluate({ ...base, scoped: scoped(400, 1000, 16) })
-  assert.notEqual(mix.effect, "negatief")
+  assert.equal(mix.effect, "positief")
+  assert.equal(mix.nuance, "meer zichtbaar, gemiddelde positie lager")
+  assert.match(mix.headline, /Positief effect: meer zichtbaar, gemiddelde positie lager/)
   const worse = evaluate({ ...base, scoped: scoped(400, 420, 16) })
   assert.equal(worse.effect, "negatief")
+})
+
+test("weinig maar genoeg vertoningen en duidelijk beter (positie 56 → 20): geslaagd", () => {
+  const j = judgeUpdate(m(snap(504, 0, 34.7, 19, 56.4), snap(746, 0, 27.2, 92, 20.4)))
+  assert.equal(j.outcome, "succesvol")
+  assert.equal(j.nuance, null)
 })

@@ -77,10 +77,10 @@ export function compare(base: UpdateSnapshot, p: UpdatePoint) {
 // Telt de positie mee in het oordeel? Een gemiddelde positie is gewogen naar vertoningen. Verschijnt de
 // pagina ineens bij veel meer zoekopdrachten, dan komen die er vaak eerst laag bij en zakt het gemiddelde,
 // terwijl de pagina nergens slechter staat (mix-effect). Daarom:
-// - te weinig vertoningen op deze zoekwoorden (minder dan 20 per 28 dagen vóór, of 10 erna): positie telt niet;
+// - te weinig vertoningen op deze zoekwoorden (minder dan 10 per 28 dagen vóór of erna): positie telt niet;
 // - verdwenen voor deze zoekwoorden telt alleen als slechter als de pagina er echt stond (top 20, genoeg vertoningen);
 // - lagere positie terwijl de vertoningen sterk stijgen (+50% en minstens +30): geen "slechter", wel uitgelegd.
-export const POS_MIN_BEFORE = 20, POS_MIN_AFTER = 10
+export const POS_MIN_BEFORE = 10, POS_MIN_AFTER = 10
 export function positionCheck(c: ReturnType<typeof compare>): { verdict: "succesvol" | "niet_succesvol" | "onduidelijk" | null; mix: boolean; note: string | null } {
   if (c.qImpBefore === 0) return c.qImpAfter >= POS_MIN_AFTER ? { verdict: positionVerdict(100, c.qPosAfter!), mix: false, note: null } : { verdict: null, mix: false, note: null }
   if (c.qImpBefore < POS_MIN_BEFORE) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden (${c.qImpBefore} per 28 dagen vóór de aanpassing; minimaal ${POS_MIN_BEFORE}).` }
@@ -90,7 +90,7 @@ export function positionCheck(c: ReturnType<typeof compare>): { verdict: "succes
   if (c.qImpAfter < POS_MIN_AFTER) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden na de aanpassing (${c.qImpAfter} per 28 dagen).` }
   const v = positionVerdict(c.qPosBefore!, c.qPosAfter!)
   const surge = c.qImpAfter >= Math.max(c.qImpBefore * 1.5, c.qImpBefore + 30)
-  if (v === "niet_succesvol" && surge) return { verdict: "onduidelijk", mix: true, note: `De gemiddelde positie is lager, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${c.qImpBefore} → ${c.qImpAfter} vertoningen per 28 dagen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; dat betekent niet dat de pagina slechter staat. Daarom telt dit niet als slechter.` }
+  if (v === "niet_succesvol" && surge) return { verdict: "onduidelijk", mix: true, note: `De gemiddelde positie is lager, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${c.qImpBefore} → ${c.qImpAfter} vertoningen per 28 dagen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; dat betekent niet dat de pagina slechter staat. Per saldo is de pagina veel zichtbaarder geworden; daarom telt dit als positief.` }
   return { verdict: v, mix: false, note: null }
 }
 
@@ -99,9 +99,10 @@ const pctNl = (r: number) => `${r > 0 ? "+" : ""}${Math.round(r * 100)}%`
 
 // Oordeel volgens vaste regels. Na 7 en 14 dagen voorlopig; na 28 dagen definitief, of na 56 dagen
 // als er na 28 dagen te weinig data was.
-export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">): { outcome: UpdateOutcome | null; final: boolean; at: UpdateMilestone | null; reasons: string[] } {
+export const MIX_NUANCE = "meer zichtbaar, gemiddelde positie lager"
+export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">): { outcome: UpdateOutcome | null; final: boolean; at: UpdateMilestone | null; reasons: string[]; nuance?: string | null } {
   const latestKey = ([56, 28, 14, 7] as const).find(d => m.points[`d${d}`])
-  if (!m.baseline || !latestKey) return { outcome: null, final: false, at: null, reasons: [] }
+  if (!m.baseline || !latestKey) return { outcome: null, final: false, at: null, reasons: [], nuance: null }
   const p = m.points[`d${latestKey}`]!
   const c = compare(m.baseline, p)
   const reasons: string[] = []
@@ -132,11 +133,14 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
   let outcome: UpdateOutcome
   if (!c.enough) { outcome = "onduidelijk"; reasons.unshift(`Te weinig data: minder dan ${UPDATE_MIN_IMPRESSIONS} vertoningen per 28 dagen, dus geen betrouwbaar oordeel.`) }
   else if (posV === "succesvol" && !down) outcome = "succesvol"
+  // Veel meer zichtbaar op de zoekwoorden van deze kans, gemiddelde positie lager door nieuwe zoekopdrachten
+  else if (hasQueries && pv.mix && !down) outcome = "succesvol"
   else if (up && posV !== "niet_succesvol") outcome = "succesvol"
   else if (posV === "niet_succesvol" && !up) outcome = "niet_succesvol"
   else if (down && posV !== "succesvol") outcome = "niet_succesvol"
   else outcome = "onduidelijk"
-  return { outcome, final: latestKey === 56 || (latestKey === 28 && c.enough), at: latestKey, reasons }
+  const nuance = outcome === "succesvol" && hasQueries && pv.mix && posV !== "succesvol" ? MIX_NUANCE : null
+  return { outcome, final: latestKey === 56 || (latestKey === 28 && c.enough), at: latestKey, reasons, nuance }
 }
 
 export const UPDATE_RULE = `Geslaagd als de pagina op de zoekwoorden van deze kans duidelijk stijgt (${POSITION_RULE}) zonder minder klikken, of als de klikken uit Google minstens 20% (en minimaal 3) hoger liggen zonder dat de positie duidelijk zakt. Andersom is niet geslaagd; daartussen is geen duidelijk effect. Klikken worden gecorrigeerd voor groei of krimp van de hele site.`

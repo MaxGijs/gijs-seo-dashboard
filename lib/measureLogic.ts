@@ -78,6 +78,7 @@ export interface Report {
   rows: Row[]
   points: PointResult[]
   why: string[]                 // wat het signaal bepaalde
+  nuance?: string | null        // bijv. "meer zichtbaar, gemiddelde positie lager" (mix-effect)
   missing: string[]             // wat er nog ontbreekt (bij onvoldoende data of verlengen)
   extendReasons: string[]
   influencedBy: string[]        // andere aanpassingen aan dezelfde pagina of zoekopdracht in de meetperiode
@@ -205,6 +206,7 @@ export function evaluate(i: EvalInput): Report {
 
   // ── Signaal: meerdere zoekopdrachten en meetwaarden, niet alleen één gemiddelde positie ──
   let effect: Effect = "onvoldoende"
+  let mix = false                   // meer zichtbaar, maar lagere gemiddelde positie
   const drivers: string[] = []      // wat het signaal echt bepaalde (voor de kernuitleg)
   if (s && enough && !crawlPending) {
     let score = 0
@@ -221,7 +223,7 @@ export function evaluate(i: EvalInput): Report {
       // Mix-effect: een gemiddelde over de hele pagina zakt vaak als de pagina bij veel meer (nieuwe)
       // zoekopdrachten verschijnt, want die komen er eerst laag bij. Dan niet als slechter tellen.
       else if ((a >= b + step || (b <= 10 && a > 10)) && m.label.startsWith("Gemiddelde positie") && afterImp >= Math.max(beforeImp * 1.5, beforeImp + 30))
-        push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${nl(beforeImp)} → ${nl(afterImp)} vertoningen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; daarom telt dit niet als slechter.`, 0)
+        { mix = true; push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${nl(beforeImp)} → ${nl(afterImp)} vertoningen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; per saldo is de pagina veel zichtbaarder geworden.`, 1) }
       else if (a >= b + step || (b <= 10 && a > 10)) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (slechter).`, -2)
       else push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, binnen de normale schommeling (±${nl(step, 1)}).`, 0)
     } else if (m.before === null && m.after !== null && m.after <= 20) push(`De pagina verschijnt nu op het zoekwoord (positie ${nl(m.after, 1)}); vóór de wijziging niet.`, 2)
@@ -297,7 +299,9 @@ export function evaluate(i: EvalInput): Report {
   if (otherUrl && effect !== "positief" && advice !== "verder meten") advice = "onderzoeken"
 
   // ── Status, kernzin, uitleg en vervolgstap ──
-  const sig = SIGNAL[effect].label.toLowerCase()
+  // Positief door veel meer zichtbaarheid terwijl de gemiddelde positie zakte: zeg dat er expliciet bij
+  const nuance = mix && effect === "positief" ? "meer zichtbaar, gemiddelde positie lager" : null
+  const sig = `${SIGNAL[effect].label.toLowerCase()}${nuance ? ` (${nuance})` : ""}`
   let status: StatusKey, headline: string, explanation: string, next: string
   if (provisional) {
     status = crawlPending ? "wacht" : "vroeg"
@@ -320,7 +324,7 @@ export function evaluate(i: EvalInput): Report {
     next = "Opnieuw optimaliseren mag. Meet zulke kleine wijzigingen liever op pagina's met meer vertoningen, of combineer ze tot één groter experiment."
   } else {
     status = effect
-    headline = { positief: "Positief effect.", neutraal: "Geen duidelijk effect.", negatief: "Mogelijk negatief effect." }[effect]
+    headline = { positief: nuance ? `Positief effect: ${nuance}.` : "Positief effect.", neutraal: "Geen duidelijk effect.", negatief: "Mogelijk negatief effect." }[effect]
     explanation = effect === "neutraal" ? `Na ${i.day} dagen vallen de cijfers binnen de normale schommeling.${why[0] ? ` ${why[0]}` : ""}` : `Na ${i.day} dagen: ${drivers.join(" ")}`
     next = advice === "behouden" ? "Behouden. Probeer dezelfde aanpak op vergelijkbare pagina's."
       : advice === "opnieuw optimaliseren" ? "Opnieuw optimaliseren: niet terugdraaien, maar probeer een grotere aanpassing (meer inhoud of meer interne links)."
@@ -337,7 +341,7 @@ export function evaluate(i: EvalInput): Report {
     rows: s ? rowsOf(s.before, s.after, s.main, i.metric, s.scope !== "zoekwoord") : [],
     points, why, missing, extendReasons, influencedBy: i.otherChanges,
     observed, contribution, causal: CAUSAL, ranking,
-    headline, explanation, next, period,
+    headline, explanation, next, period, nuance,
   }
 }
 

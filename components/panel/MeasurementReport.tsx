@@ -246,7 +246,7 @@ function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
   const o = e.outcome as Outcome | null
   const verdict = kind === "meting" ? "Gemeten zonder oordeel: dit was geen zuiver experiment, dus er is geen geslaagd of niet geslaagd."
     : kind === "validatie" ? "Validatie: gecontroleerd of de technische oplossing werkt."
-    : o && OUTCOME_META[o] ? `${OUTCOME_META[o].label}. ${OUTCOME_META[o].text}` : `${SIGNAL[r.effect].label}.`
+    : o && OUTCOME_META[o] ? `${OUTCOME_META[o].label}${r.nuance && o === "succesvol" ? ` (${r.nuance})` : ""}. ${OUTCOME_META[o].text}` : `${SIGNAL[r.effect].label}${r.nuance ? ` (${r.nuance})` : ""}.`
   const learn = kind === "meting" ? (measurementOutcome(r) ? "Telt voor de helft mee bij het leren: geen zuiver experiment, maar wel genoeg data (minimaal 100 vertoningen per 28 dagen vóór en na), betrouwbaar genoeg en zonder andere aanpassing in dezelfde periode." : "Telt niet mee bij het leren: te weinig data (minder dan 100 vertoningen per 28 dagen vóór of na), te onbetrouwbaar of beïnvloed door een andere aanpassing.")
     : kind !== "experiment" ? "Telt niet mee bij het leren: een validatie controleert techniek, geen SEO-effect."
     : o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? `Telt mee bij het leren over dit soort aanpassing${o === "onduidelijk" ? " (als half mislukt)" : ""}.`

@@ -48,7 +48,7 @@ export function seoItems(exps: any[], lessons: LessonRow[], since: string): News
         : day === 7 ? ["Na 7 dagen kijken we alleen of Google de pagina's opnieuw heeft bezocht. Het effect op vertoningen, klikken en positie meten we vanaf 14 dagen."] : []
       const verdict = finalRep && e.outcome && EXP_OUTCOME[e.outcome as keyof typeof EXP_OUTCOME]
         ? { label: EXP_OUTCOME[e.outcome as keyof typeof EXP_OUTCOME].label, tone: e.outcome === "succesvol" ? "success" as const : e.outcome === "niet_succesvol" ? "error" as const : "neutral" as const }
-        : rep ? { label: `Voorlopig: ${SIGNAL[rep.effect].label.toLowerCase()}`, tone: SIGNAL[rep.effect].tone } : { label: "Tussenmeting", tone: "info" as const }
+        : rep ? { label: `Voorlopig: ${SIGNAL[rep.effect].label.toLowerCase()}${rep.nuance ? ` (${rep.nuance})` : ""}`, tone: SIGNAL[rep.effect].tone } : { label: "Tussenmeting", tone: "info" as const }
       // Wat is er geleerd?
       let learned: NewsItem["learned"]
       if (kind !== "experiment") {
@@ -113,7 +113,7 @@ export function contentItems(ideas: any[], lessons: LessonRow[], since: string, 
           key: `update:${i.id}:${d}`, keys: [`update:${i.id}:${d}`], kind: "pagina", kindLabel: "Bijgewerkte pagina", title: i.title, sub: m.page || i.target_page || null,
           day: d, measuredAt: p.measured_at, period: p.window ? `${nl(p.window.start)} t/m ${nl(p.window.end)}` : null, final,
           notable: final || (!!j?.outcome && ["success", "error"].includes(UPDATE_OUTCOME[j.outcome].tone)),
-          verdict: m.outcome ? { label: UPDATE_OUTCOME[m.outcome].label, tone: UPDATE_OUTCOME[m.outcome].tone } : j?.outcome ? { label: `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}`, tone: UPDATE_OUTCOME[j.outcome].tone } : { label: "Tussenmeting", tone: "info" },
+          verdict: m.outcome ? { label: `${UPDATE_OUTCOME[m.outcome].label}${m.outcome === "succesvol" && j?.nuance ? ` (${j.nuance})` : ""}`, tone: UPDATE_OUTCOME[m.outcome].tone } : j?.outcome ? { label: `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}${j.nuance ? ` (${j.nuance})` : ""}`, tone: UPDATE_OUTCOME[j.outcome].tone } : { label: "Tussenmeting", tone: "info" },
           headline: j?.reasons[0] || `Meting na ${d} dagen binnen.`, analysis: (j?.reasons || []).slice(1, 4),
           figures, next: null, learned, href: `/content/${i.id}?van=experimenten`,
         })
