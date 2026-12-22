@@ -5,7 +5,7 @@ import { contentItems, seoItems } from "../../lib/server/news"
 
 const rep = (o: Record<string, any> = {}) => ({
   day: 14, provisional: true, final: false, extend: false, effect: "positief", status: "vroeg", advice: "afwachten",
-  reliability: { level: "middel", reasons: [] }, rows: [{ key: "clicks", label: "Klikken", before: 10, after: 15, abs: 5, pct: 50, better: true, unit: "aantal" }],
+  reliability: { level: "redelijk", reasons: [] }, result: { key: "bezoekers", certainty: "redelijk", reasons: ["Klikken: 10 → 15 per 28 dagen."], certaintyReasons: [] }, rows: [{ key: "clicks", label: "Klikken", before: 10, after: 15, abs: 5, pct: 50, better: true, unit: "aantal" }],
   points: [], why: ["Meer klikken bij gelijke vertoningen."], missing: [], extendReasons: [], influencedBy: [], observed: "Klikken stegen.", contribution: "", causal: "",
   ranking: null, headline: "Na 14 dagen meer klikken.", explanation: "Voorlopig beeld.", next: "Wacht de eindmeting af.", period: "1 t/m 14 december", ...o,
 })
@@ -25,7 +25,9 @@ test("eindmeting: uitkomst en de les waarin het meetelt", () => {
   const lessons = [{ key: "meting|action=snippet", source: "meting", title: "Titels herschrijven werken tot nu toe goed", conclusion: "2 geslaagd.", effect: { text: "Krijgt voorrang (×1,1)." }, status: "actief", evidence: { examples: ['"dakisolatie": Titel herschreven'] } }]
   const [it] = seoItems([exp({ outcome: "succesvol", result_28d: { measuredAt: "2026-12-07", report: rep({ day: 28, final: true, provisional: false }) } })], lessons as any, "2026-12-01")
   assert.equal(it.final, true)
-  assert.equal(it.verdict.label, "Geslaagd")
+  assert.equal(it.verdict.label, "Meer bezoekers")
+  assert.equal(it.verdict.tone, "success")
+  assert.equal(it.verdict.certainty, "zekerheid redelijk")
   assert.equal(it.learned.lessons[0].title, "Titels herschrijven werken tot nu toe goed")
 })
 
@@ -72,9 +74,16 @@ test("de crawlcontrole na 7 dagen van een meting komt niet als pop-up", () => {
 
 test("alleen echte uitslagen komen in de pop-up (notable); 'nog te vroeg' en neutraal niet", () => {
   assert.equal(seoItems([exp({ result_14d: { measuredAt: "2026-12-07", report: rep() } })], [], "2026-12-01")[0].notable, true)
-  assert.equal(seoItems([exp({ result_14d: { measuredAt: "2026-12-07", report: rep({ effect: "neutraal" }) } })], [], "2026-12-01")[0].notable, false)
+  assert.equal(seoItems([exp({ result_14d: { measuredAt: "2026-12-07", report: rep({ effect: "neutraal", result: { key: "gelijk", certainty: "redelijk", reasons: [], certaintyReasons: [] } }) } })], [], "2026-12-01")[0].notable, false)
   assert.equal(seoItems([exp({ result_7d: { measuredAt: "2026-12-07", summary: "gecrawld" } })], [], "2026-12-01")[0].notable, false)
   const idea = { id: "c1", title: "Kruipruimte isoleren", status: "gepubliceerd", advice: "nieuw", service: "vloer", origin: "zoekdata", published_at: "2026-11-26", success_plan: { goal: "bereik", threshold: null },
     evals: { d7: { impressions: 200, clicks: 7, ctr: 0.035, position: 5.3, measured_at: "2026-12-03T05:31:00Z", window: "2026-11-26 – 2026-12-02", ga4: { views: 1 } } } }
   assert.equal(contentItems([idea], [], "2026-12-01", "2026-12-04")[0].notable, false)
+})
+
+test("meer zichtbaar komt wel in de pop-up maar telt niet mee bij het leren", () => {
+  const [it] = seoItems([exp({ outcome: "onduidelijk", result_28d: { measuredAt: "2026-12-07", report: rep({ day: 28, final: true, provisional: false, effect: "neutraal", result: { key: "zichtbaar", certainty: "redelijk", reasons: [], certaintyReasons: [] } }) } })], [], "2026-12-01")
+  assert.equal(it.notable, true)
+  assert.equal(it.verdict.tone, "progress")
+  assert.match(it.learned.text, /telt niet mee/)
 })

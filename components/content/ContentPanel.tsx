@@ -10,7 +10,7 @@ import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, suggestGoal, suggestThreshold, thin, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
 import { articleVerdict } from "@/lib/content/verdict"
-import { compare, isPageUpdate, judgeUpdate, nextMilestone, OUTCOME_META, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, type UpdatePoint, positionCheck } from "@/lib/content/update"
+import { compare, isPageUpdate, judgeUpdate, nextMilestone, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, updateEvidence, updateLabel, type UpdateJudgement, type UpdatePoint } from "@/lib/content/update"
 import { ownerName } from "@/components/OwnerSelect"
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { AlertTriangle, BarChart3, Check, ClipboardCheck, Copy, ExternalLink, FileText, Gauge, HelpCircle, Lightbulb, MessageSquareText, Newspaper, PenLine, Send, Sparkles, StickyNote, Trash2, X, ArrowLeft, Pencil } from "lucide-react"
@@ -28,6 +28,7 @@ import { useNarrow } from "@/lib/useNarrow"
 import { trend, versusGoal, type Trend, type TrendUnit } from "@/lib/trend"
 import { TrendValue } from "@/components/panel/TrendValue"
 import { stepDelta, type DeltaKind } from "@/lib/content/delta"
+import { CERTAINTY_LABEL, POSITION_MIN, RESULT } from "@/lib/effects"
 import { articleConclusion, type Conclusion } from "@/lib/content/conclusion"
 import {
   type Angle, type ContentIdea, ANGLE_META, effectiveScore, FEEDBACK_TAGS, FORMATS, IMPACT_META, ORIGIN_META, RELEVANCE_META, RELIABILITY_META,
@@ -857,9 +858,9 @@ function Cell({ state, children, due }: { state: CellState; children?: React.Rea
 // Conclusie na de eindmeting: oordeel, de cijfers samengevat, wat het betekent en de volgende stap
 export function ConclusionBox({ c }: { c: Conclusion }) {
   return (
-    <section className="conclusion-box" aria-label={`Conclusie na de eindmeting (dag ${c.day})`}>
+    <section className={`conclusion-box is-${c.tone || "neutral"}`} aria-label={`Conclusie na de eindmeting (dag ${c.day})`}>
       <p className="conclusion-title">Conclusie na de eindmeting <span className="subtle">· dag {c.day}</span></p>
-      <p className="conclusion-verdict">{c.verdict}</p>
+      <p className="conclusion-verdict">{c.verdict}{c.certainty && <span className="subtle"> · {CERTAINTY_LABEL[c.certainty]}</span>}</p>
       {c.facts.length > 0 && <ul>{c.facts.map((f, i) => <li key={i}>{f}</li>)}</ul>}
       <p><b>Wat betekent dit?</b> {c.meaning}</p>
       <p><b>Volgende stap:</b> {c.next}</p>
@@ -883,13 +884,11 @@ function MomentPicker<K extends string>({ options, value, onChange }: { options:
   )
 }
 
-// Conclusie bij een bijgewerkte pagina: het eindoordeel volgens de vaste regel, met de volgende stap
-function updateConclusion(outcome: "succesvol" | "niet_succesvol" | "onduidelijk", day: number, reasons: string[], nuance?: string | null): Conclusion {
-  const facts = reasons.filter(r => !/^Ter informatie/.test(r)).slice(0, 4)
-  if (outcome === "succesvol" && nuance) return { day, verdict: nuance.includes("positie lager") ? "Positief: de pagina is veel zichtbaarder geworden, al is de gemiddelde positie lager." : "Positief: de pagina is veel zichtbaarder geworden.", facts, meaning: nuance.includes("positie lager") ? "Google toont de pagina nu bij veel meer zoekopdrachten. De nieuwe komen er laag bij en drukken het gemiddelde; dat is normaal en geen achteruitgang." : "Google toont de pagina nu bij veel meer zoekopdrachten; de klikken lopen daar nog achteraan.", next: "Zo laten. Wil je meer klikken, versterk dan de pagina op de nieuwe zoekopdrachten die al vertoningen krijgen (die staan bij SEO-analyses voor deze pagina)." }
-  if (outcome === "succesvol") return { day, verdict: "Geslaagd: de aanpassing heeft de pagina verbeterd.", facts, meaning: "Deze manier van bijwerken werkt voor deze pagina.", next: "Zo laten. Dezelfde aanpak is een goede kandidaat voor vergelijkbare pagina's; het systeem neemt dit mee in de lessen." }
-  if (outcome === "niet_succesvol") return { day, verdict: "Niet geslaagd: de pagina deed het na de aanpassing slechter.", facts, meaning: "De aanpassing heeft deze pagina niet geholpen, of er speelde iets anders mee.", next: "Kijk wat er precies veranderd is en of iets anders meespeelde (zie hierboven). Overweeg het belangrijkste deel terug te zetten of anders aan te vullen, en meet dan opnieuw." }
-  return { day, verdict: "Geen duidelijk effect: de verandering valt binnen de normale schommeling.", facts, meaning: "De aanpassing heeft deze pagina niet merkbaar beter of slechter gemaakt.", next: "Niet verder aan deze pagina sleutelen op basis van deze meting; besteed de tijd aan andere kansen." }
+// Conclusie bij een bijgewerkte pagina: de uitkomst volgens de gedeelde regels (lib/effects.ts)
+function updateConclusion(j: UpdateJudgement): Conclusion {
+  const r = RESULT[j.result!.key]
+  const learn = updateEvidence(j) === "telt mee" ? "Deze uitkomst telt mee in de lessen." : "Deze uitkomst telt niet mee in de lessen."
+  return { day: j.at!, verdict: r.label, facts: j.reasons, meaning: `${r.meaning} ${learn}`, next: r.next, tone: r.tone, certainty: j.result!.key === "geen-data" ? undefined : j.result!.certainty }
 }
 
 // Resultaat van een bijgewerkte pagina: dezelfde pagina vóór en na, gecorrigeerd voor de hele site
@@ -919,12 +918,12 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
   const lastCol = [...cols].reverse().find(c => c.p)?.d ?? cols[0]?.d
   const [focusCol, setFocusCol] = useState<number | undefined>(undefined)
   const vc = narrow ? cols.filter(c => c.d === (focusCol ?? lastCol)) : cols
-  const label = !m?.baseline ? "Nulmeting volgt" : !j?.outcome ? "Meting loopt" : `${j.final ? OUTCOME_META[j.outcome].label : `Voorlopig: ${OUTCOME_META[j.outcome].label.toLowerCase()}`}${j.nuance ? ` (${j.nuance})` : ""}`
-  const tone = j?.outcome && j.final ? OUTCOME_META[j.outcome].tone : "neutral"
+  const label = !m?.baseline ? "Nulmeting volgt" : j?.result ? updateLabel(j) : "Meting loopt"
+  const tone = j?.result ? RESULT[j.result.key].tone : "neutral"
   return (
     <>
       <div className={`verdict-box tone-${tone}`}>
-        <p className="verdict-label">Werkte de aanpassing? <b>{label}</b>{j?.at ? <span className="subtle"> · na {j.at} dagen{j.final ? "" : m && updateNeeds56(m) ? " (te weinig data: verlengd tot 56 dagen)" : " (eindoordeel na 28 dagen)"}</span> : null}</p>
+        <p className="verdict-label">Werkte de aanpassing? <b>{label}</b>{j?.result && j.result.key !== "geen-data" ? <span className="subtle" title={j.result.certaintyReasons.join("; ")}> · {CERTAINTY_LABEL[j.result.certainty]}</span> : null}{j?.at ? <span className="subtle"> · na {j.at} dagen{j.final ? "" : m && updateNeeds56(m) ? " (te weinig data: verlengd tot 56 dagen)" : " (eindoordeel na 28 dagen)"}</span> : null}</p>
         {j?.reasons.length ? <ul>{j.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
           : <p>{next && changedAt ? `Eerste meting op ${dateNl(next.date)} (${next.days} dagen na de aanpassing). ` : ""}Een bijgewerkte pagina meten we als experiment: dezelfde pagina vóór en na, niet vergeleken met nieuwe artikelen.</p>}
       </div>
@@ -935,11 +934,13 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
           <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{vc.map(c => <PointHead key={c.d} days={c.d} window={c.p?.window} due={c.p ? null : dueOf(c.d)} />)}</tr></thead>
           <tbody>
             <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
-            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const pc = positionCheck(cmp(p)!); return T(pc.verdict === null || pc.mix ? null : trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b title={pc.note || undefined}>{p.queries.position ? pos(p.queries.position) : "—"}{pc.mix ? " *" : ""}</b>) }, p => p.queries.position || null, "position")}</Fragment>)}</tr>
+            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const c = cmp(p)!, ok = c.qImpBefore >= POSITION_MIN && c.qImpAfterRaw >= POSITION_MIN; return T(ok ? trend(c.qPosBefore, c.qPosAfter, "positie") : null, <b title={ok ? undefined : "Te weinig vertoningen om de positie mee te laten tellen"}>{p.queries.position ? pos(p.queries.position) : "—"}</b>) }, p => p.queries.position || null, "position")}</Fragment>)}</tr>
             <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)), p => cmp(p)!.qImpAfter)}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Google: de hele pagina</th></tr>
             <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>), p => cmp(p)!.clicksAfter, "dec1")}</Fragment>)}</tr>
             <tr><th scope="row">Vertoningen</th><td className="num">{num(b.page.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.impressions, cmp(p)!.impAfter), num(cmp(p)!.impAfter)), p => cmp(p)!.impAfter)}</Fragment>)}</tr>
+            {cols.some(c => c.p?.detail?.same?.n) && <tr><th scope="row">Positie op dezelfde zoekopdrachten</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const x = p.detail?.same; return x?.n ? <span title={`${x.n} zoekopdrachten: ${x.better} beter, ${x.worse} slechter`}>{pos(x.before)} → {T(x.impBefore >= POSITION_MIN && x.impAfter >= POSITION_MIN ? trend(x.before, x.after, "positie") : null, <b>{pos(x.after)}</b>)}</span> : "—" })}</Fragment>)}</tr>}
+            {cols.some(c => c.p?.detail?.control) && <tr><th scope="row">Niet-aangepaste pagina&apos;s</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const x = p.detail?.control; return x ? <span title={`${x.pages} pagina's`}>{x.ratio >= 1 ? "+" : ""}{Math.round((x.ratio - 1) * 100)}%</span> : "—" })}</Fragment>)}</tr>}
             <tr><th scope="row">Hele site t.o.v. ervóór</th><td className="num subtle">—</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.growth ? `${p.growth >= 1 ? "+" : ""}${Math.round((p.growth - 1) * 100)}%` : "—"))}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Bezoekers (GA4, ter informatie)</th></tr>
             <tr><th scope="row">Bekeken</th><td className="num">{b.ga4 ? num(b.ga4.views) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => (p.ga4 ? T(trend(b.ga4?.views, Math.round(p.ga4.views * 28 / p.window.days)), num(Math.round(p.ga4.views * 28 / p.window.days))) : "—"), p => (p.ga4 ? Math.round(p.ga4.views * 28 / p.window.days) : null))}</Fragment>)}</tr>
@@ -948,7 +949,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
         </table>
       )}
       </div>
-      {j?.final && j.outcome && j.at && <ConclusionBox c={updateConclusion(j.outcome, j.at, j.reasons, j.nuance)} />}
+      {j?.final && j.result && <ConclusionBox c={updateConclusion(j)} />}
       <p className="field-hint"><BarChart3 aria-hidden style={{ width: 12, height: 12, verticalAlign: -1 }} /> Gemeten op {m?.page || idea.target_page || "de pagina"}{m?.queries.length ? `, zoekwoorden: ${m.queries.slice(0, 5).map(q => `"${q}"`).join(", ")}${m.queries.length > 5 ? ` en ${m.queries.length - 5} meer` : ""}` : ""}. Ervóór = de 28 dagen vóór de aanpassing; na 14 dagen telt de eerste 14 dagen, daarna steeds de laatste 28 dagen. Klikken en vertoningen zijn omgerekend naar 28 dagen en gecorrigeerd voor groei of krimp van de hele site. {UPDATE_RULE}</p>
     </>
   )

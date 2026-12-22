@@ -2,6 +2,9 @@
 // zoekopdrachten (niet de hele website). Vaste vensters: de N dagen na de wijziging tegen de 28 dagen ervoor.
 
 import { gscQuery, serviceSearchConsole, toUrl } from "@/lib/server/gsc"
+import { offTopicOf, sameQueries, type EffectDetail, type QueryNum } from "@/lib/effects"
+import { SERVICE_TERMS, servicesIn } from "@/lib/content/model"
+import { controlFor, shiftFor } from "@/lib/server/effectDetail"
 import { windowsFor, type PagePoint, type Ranking, type Scoped, type Totals, type QueryPoint, type Window } from "@/lib/measureLogic"
 
 const MAX_PAGES = 8
@@ -90,7 +93,7 @@ async function pairPosition(w: Window, pages: string[], query: string) {
   return a.impressions ? pos(a) : null
 }
 
-export async function measureScoped(exp: any, day: number, metric: "position" | "ctr"): Promise<Scoped | null> {
+export async function measureScoped(exp: any, day: number, metric: "position" | "ctr", changed: Set<string> = new Set()): Promise<Scoped | null> {
   if (!process.env.GOOGLE_SERVICE_ACCOUNT_JSON) return null
   const { pages, queries } = targetsOf(exp)
   if (!pages.length && !queries.length) return null
@@ -118,8 +121,18 @@ export async function measureScoped(exp: any, day: number, metric: "position" | 
       after: totals(a.perPage.get(p)?.agg || empty(), a.perPage.get(p)?.queries || 0),
       ranking: null,
     })) : undefined
+    // Alle zoekopdrachten van de pagina vergelijken, plus hoe niet-aangepaste pagina's het deden
+    const list = (m: Map<string, Agg>): QueryNum[] => [...m].map(([query, x]) => ({ query, impressions: x.impressions, clicks: x.clicks, position: x.impressions ? pos(x) : null }))
+    const lb = list(b.perQuery), la = list(a.perQuery), k = 28 / day
+    const sc = serviceSearchConsole()
+    const [control, shifted] = await Promise.all([
+      controlFor(sc, pages, changed, bw, aw).catch(() => null),
+      pages.length ? shiftFor(sc, pages, la, bw, aw).catch(() => null) : Promise.resolve(null),
+    ])
+    const topics = Object.keys(SERVICE_TERMS)
+    const detail: EffectDetail = { same: sameQueries(lb, la, k, k), control, shifted, offTopic: pages.length ? offTopicOf(lb, la, `${pages.join(" ")} ${queries.join(" ")}`, q => servicesIn(q, topics).length > 0, k) : null }
     return {
-      scope, pages, queries, beforeWindow: bw, afterWindow: aw,
+      detail, scope, pages, queries, beforeWindow: bw, afterWindow: aw,
       before: totals(b.total, pages.length ? visible(b.perQuery) : queries.length),
       after: totals(a.total, pages.length ? visible(a.perQuery) : queries.length),
       main, perQuery, weeklyAfter: a.weeks, points, ranking,

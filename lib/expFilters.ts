@@ -1,15 +1,16 @@
 // Experimenten in één oogopslag: elke meting (of familie) krijgt een of meer van deze kenmerken.
 // Ze sluiten elkaar niet uit: een lopende meting kan ook "actie nodig" zijn.
-import { addDaysIso, latestReport, measureDate, summarizeSignals } from "./measureLogic"
+import { addDaysIso, latestReport, measureDate } from "./measureLogic"
+import { RESULT, summarizeResults, type EffectResult } from "./effects"
 import { nextMeasurement } from "./experiment"
 import type { Experiment } from "./types"
 import type { ContentIdea } from "./content/model"
 import { articleDone, CONTENT_GOALS, latestArticleKey, nextArticlePoint, planVerdict, thin } from "./content/plan"
-import { isPageUpdate, nextMilestone, judgeUpdate, OUTCOME_META as UPDATE_OUTCOME, type UpdateMeasure } from "./content/update"
+import { isPageUpdate, nextMilestone, judgeUpdate, updateLabel, type UpdateMeasure } from "./content/update"
 
 export type ExpFilter = "actie" | "nieuw" | "lopend" | "onvoldoende" | "afgerond" | "beinvloed"
 export const EXP_FILTERS: { id: ExpFilter; label: string; text: string }[] = [
-  { id: "actie", label: "Actie nodig", text: "Negatief signaal, vervolgadvies onderzoeken of opnieuw optimaliseren, of een meting die al dagen te laat is." },
+  { id: "actie", label: "Actie nodig", text: "Verslechterd, vervolgadvies onderzoeken of opnieuw optimaliseren, of een meting die al dagen te laat is." },
   { id: "nieuw", label: "Gemeten deze week", text: "Metingen waarvan in de afgelopen 7 dagen een meting binnenkwam (los van of je ze al bekeken hebt)." },
   { id: "lopend", label: "Lopend", text: "Nog geen eindoordeel." },
   { id: "onvoldoende", label: "Onvoldoende data", text: "Te weinig vertoningen of bezoekers voor een oordeel; de meting is verlengd of gaf geen conclusie." },
@@ -39,8 +40,8 @@ export function unitFacts(members: Experiment[], today = new Date().toISOString(
   else if (!outcomes.every(o => o === "ongeldig" || o === "beinvloed")) flags.add("afgerond")
   const influenced = [...new Set(reps.flatMap(x => x.r!.influencedBy || []))]
   if (outcomes.some(o => o === "ongeldig" || o === "beinvloed") || influenced.length) flags.add("beinvloed")
-  const sum = reps.length ? summarizeSignals(reps.map(x => x.r!.effect)) : null
-  if (outcomes.includes("onvoldoende_data") || sum?.overall === "onvoldoende" || reps.some(x => x.r!.extend)) flags.add("onvoldoende")
+  const sum = reps.length ? summarizeResults(reps.map(x => x.r!.result!)) : null
+  if (outcomes.includes("onvoldoende_data") || sum?.key === "geen-data" || reps.some(x => x.r!.extend)) flags.add("onvoldoende")
   // Laatste meting
   let lastDate: string | null = null, lastDay: number | null = null
   for (const { m, r } of reps) { const d = measureDate(m.changed_at, r!.day); if (!lastDate || d > lastDate) { lastDate = d; lastDay = r!.day } }
@@ -50,7 +51,7 @@ export function unitFacts(members: Experiment[], today = new Date().toISOString(
   const next = members.map(m => nextMeasurement(m as any, today)).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.date.localeCompare(b.date))[0] || null
   const late = !!next && next.date < addDaysIso(today, -LATE_DAYS)
   const advice = reps.map(x => x.r!.advice)
-  if (sum?.overall === "negatief" || advice.includes("onderzoeken") || advice.includes("opnieuw optimaliseren") || late) flags.add("actie")
+  if (sum?.key === "slechter" || advice.includes("onderzoeken") || advice.includes("opnieuw optimaliseren") || late) flags.add("actie")
   return { flags, lastDate, lastDay, next: next ? { date: next.date, days: next.days, label: next.label } : null, late, influenced }
 }
 
@@ -59,7 +60,8 @@ export function unitFacts(members: Experiment[], today = new Date().toISOString(
 export interface ContentFacts {
   flags: Set<ExpFilter>
   goal: string
-  status: { label: string; tone: "success" | "error" | "neutral" | "warning" | "info" }
+  status: { label: string; tone: "success" | "progress" | "error" | "neutral" | "warning" | "info" }
+  result: { result: EffectResult; provisional: boolean } | null   // bijgewerkte pagina: uitkomst en zekerheid
   last: string | null             // laatste meting in één regel
   lastDate: string | null
   next: { date: string; days: number } | null
@@ -70,7 +72,7 @@ export interface ContentFacts {
 export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Date().toISOString().slice(0, 10)): ContentFacts {
   const flags = new Set<ExpFilter>()
   const nf = (n: number) => n.toLocaleString("nl-NL")
-  let goal: string, status: ContentFacts["status"], last: string | null = null, lastDate: string | null = null, next: ContentFacts["next"] = null, warning: string | null = null
+  let goal: string, status: ContentFacts["status"], last: string | null = null, lastDate: string | null = null, next: ContentFacts["next"] = null, warning: string | null = null, result: ContentFacts["result"] = null
   if (isPageUpdate(i)) {
     const m: UpdateMeasure | undefined = (i.evals as any)?.update
     goal = "Vóór en na de aanpassing"
@@ -78,9 +80,9 @@ export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Dat
     const p = pts[0]
     if (p) { last = `Dag ${p.days}: ${nf(p.page.impressions)} vertoningen, ${nf(p.page.clicks)} klikken`; lastDate = p.measured_at.slice(0, 10) }
     const j = m ? judgeUpdate(m) : null
-    const nu = j?.nuance ? ` (${j.nuance})` : ""
-    if (m?.outcome) { status = { label: `${UPDATE_OUTCOME[m.outcome].label}${m.outcome === "succesvol" ? nu : ""}`, tone: UPDATE_OUTCOME[m.outcome].tone }; flags.add("afgerond"); if (m.outcome === "niet_succesvol") flags.add("actie") }
-    else { status = { label: j?.outcome ? `Voorlopig: ${UPDATE_OUTCOME[j.outcome].label.toLowerCase()}${nu}` : "Lopend", tone: "info" }; flags.add("lopend") }
+    if (j?.result) result = { result: j.result, provisional: !j.final }
+    status = j?.result ? { label: updateLabel(j)!, tone: RESULT[j.result.key].tone } : { label: "Lopend", tone: "info" }
+    if (m?.outcome) { flags.add("afgerond"); if (j?.result && ["verlies", "verbeteren"].includes(RESULT[j.result.key].group)) flags.add("actie") } else flags.add("lopend")
     if (m && !m.outcome) { const n = nextMilestone(m, m.changed_at || i.published_at!.slice(0, 10)); next = n ? { date: n.date, days: n.days } : null }
     if (m?.evidence === "te weinig data") flags.add("onvoldoende")
     if (pts.some(x => x!.confounders?.length)) { flags.add("beinvloed"); warning = `Beïnvloed: ${pts.flatMap(x => x!.confounders || []).slice(0, 2).join("; ")}` }
@@ -107,5 +109,5 @@ export function contentFacts(i: ContentIdea, all: ContentIdea[], today = new Dat
   if (lastDate && lastDate <= today && daysBetween(lastDate, today) <= NEW_DAYS) flags.add("nieuw")
   const late = !!next && next.date < addDaysIso(today, -LATE_DAYS)
   if (late) { flags.add("actie"); warning = warning || "Meting te laat" }
-  return { flags, goal, status: status!, last, lastDate, next, late, warning }
+  return { flags, goal, status: status!, result, last, lastDate, next, late, warning }
 }

@@ -5,7 +5,7 @@
 // SEO-experimenten; 56 dagen alleen als er na 28 dagen te weinig data is.
 // Pure functies: gebruikt door de nachtelijke meting (server), het contentpaneel en de lessen.
 
-import { positionVerdict, POSITION_RULE } from "@/lib/measure"
+import { classify, effectOf, learnOutcome, POSITION_MIN, RESULT, type Certainty, type EffectDetail, type EffectResult } from "@/lib/effects"
 import type { Ga4Eval } from "./model"
 import type { RouteTry } from "@/lib/routes"
 
@@ -24,7 +24,9 @@ export interface UpdateSnapshot {
   ga4?: Ga4Eval | null
   ga4Error?: string
 }
-export interface UpdatePoint extends UpdateSnapshot { days: UpdateMilestone; measured_at: string; growth: number | null; confounders: string[] }
+export interface UpdatePoint extends UpdateSnapshot { days: UpdateMilestone; measured_at: string; growth: number | null; confounders: string[]
+  detail?: EffectDetail | null        // per zoekopdracht vergeleken, plus niet-aangepaste pagina's (vanaf dag 14)
+}
 export type UpdateOutcome = "succesvol" | "niet_succesvol" | "onduidelijk"
 export interface UpdateMeasure {
   page: string
@@ -33,7 +35,7 @@ export interface UpdateMeasure {
   baseline: UpdateSnapshot | null
   points: Partial<Record<`d${UpdateMilestone}`, UpdatePoint>>
   outcome: UpdateOutcome | null
-  evidence?: "telt mee" | "te weinig data"
+  evidence?: "telt mee" | "telt niet mee" | "te weinig data"
   measured_at?: string                // laatste meting (voor het weekrapport)
 }
 
@@ -58,7 +60,9 @@ export function pointWindow(changedAt: string, days: UpdateMilestone) {
 // Kerncijfers van een meting, omgerekend naar 28 dagen en gecorrigeerd voor de hele site
 export function compare(base: UpdateSnapshot, p: UpdatePoint) {
   const scale = BASELINE_DAYS / p.window.days
-  const g = p.growth && p.growth > 0 ? p.growth : 1
+  // Correctie: hoe deden niet-aangepaste pagina's het? Anders de groei van de hele site (grover: daar zitten ook nieuwe pagina's in)
+  const ratio = p.detail?.control?.ratio ?? p.growth
+  const g = ratio && ratio > 0 ? ratio : 1
   const clicksAfter = (p.page.clicks * scale) / g
   const impAfter = (p.page.impressions * scale) / g
   const qImpAfter = (p.queries.impressions * scale) / g
@@ -71,91 +75,44 @@ export function compare(base: UpdateSnapshot, p: UpdatePoint) {
     // Stond de pagina vóór de aanpassing niet in Google voor deze zoekwoorden, dan geldt positie 100 als start
     qPosBefore: base.queries.impressions > 0 ? base.queries.position : 100,
     qPosAfter: p.queries.impressions > 0 ? p.queries.position : 100,
-    growth: p.growth,
+    growth: ratio,
+    impAfterRaw: Math.round(p.page.impressions * scale), clicksAfterRaw: Math.round(p.page.clicks * scale * 10) / 10,
     enough: base.page.impressions >= UPDATE_MIN_IMPRESSIONS || p.page.impressions * scale >= UPDATE_MIN_IMPRESSIONS,
   }
 }
 
-// Telt de positie mee in het oordeel? Een gemiddelde positie is gewogen naar vertoningen. Verschijnt de
-// pagina ineens bij veel meer zoekopdrachten, dan komen die er vaak eerst laag bij en zakt het gemiddelde,
-// terwijl de pagina nergens slechter staat (mix-effect). Daarom:
-// - te weinig vertoningen op deze zoekwoorden (minder dan 10 per 28 dagen vóór of erna): positie telt niet;
-// - verdwenen voor deze zoekwoorden telt alleen als slechter als de pagina er echt stond (top 20, genoeg vertoningen);
-// - lagere positie terwijl de vertoningen sterk stijgen (+50% en minstens +30): geen "slechter", wel uitgelegd.
-export const POS_MIN_BEFORE = 10, POS_MIN_AFTER = 10
-export function positionCheck(c: ReturnType<typeof compare>): { verdict: "succesvol" | "niet_succesvol" | "onduidelijk" | null; mix: boolean; note: string | null } {
-  if (c.qImpBefore === 0) return c.qImpAfterRaw >= POS_MIN_AFTER ? { verdict: positionVerdict(100, c.qPosAfter!), mix: false, note: null } : { verdict: null, mix: false, note: null }
-  if (c.qImpBefore < POS_MIN_BEFORE) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden (${c.qImpBefore} per 28 dagen vóór de aanpassing; minimaal ${POS_MIN_BEFORE}).` }
-  if (c.qImpAfterRaw === 0) return c.qPosBefore !== null && c.qPosBefore <= 20
-    ? { verdict: "niet_succesvol", mix: false, note: null }
-    : { verdict: null, mix: false, note: `De pagina verschijnt niet meer bij deze zoekwoorden, maar stond daar ook niet echt (positie ${nl1(c.qPosBefore)}); dat telt niet als slechter.` }
-  if (c.qImpAfterRaw < POS_MIN_AFTER) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden na de aanpassing (${c.qImpAfterRaw} per 28 dagen).` }
-  const v = positionVerdict(c.qPosBefore!, c.qPosAfter!)
-  const surge = c.qImpAfter >= Math.max(c.qImpBefore * 1.5, c.qImpBefore + 30)
-  if (v === "niet_succesvol" && surge) return { verdict: "onduidelijk", mix: true, note: `De gemiddelde positie is lager, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${c.qImpBefore} → ${c.qImpAfter} vertoningen per 28 dagen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; dat betekent niet dat de pagina slechter staat. Per saldo is de pagina veel zichtbaarder geworden; daarom telt dit als positief.` }
-  return { verdict: v, mix: false, note: null }
+// Uitkomst volgens de gedeelde regels (lib/effects.ts): wat er gebeurde en hoe zeker dat is. Na 7 en 14
+// dagen voorlopig; na 28 dagen definitief, of na 56 dagen als er na 28 dagen te weinig data was.
+export interface UpdateJudgement { outcome: UpdateOutcome | null; result: EffectResult | null; final: boolean; at: UpdateMilestone | null; reasons: string[] }
+export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">): UpdateJudgement {
+  const at = ([56, 28, 14, 7] as const).find(d => m.points[`d${d}`])
+  if (!m.baseline || !at) return { outcome: null, result: null, final: false, at: null, reasons: [] }
+  const p = m.points[`d${at}`]!, c = compare(m.baseline, p)
+  const final = at === 56 || (at === 28 && c.enough)
+  const least = Math.min(c.impBefore, c.impAfterRaw)
+  const base: Certainty = at === 7 ? "laag" : least >= 300 ? "hoog" : least >= 100 ? "redelijk" : "laag"
+  const baseReasons = [`${c.impBefore} vertoningen vóór en ${c.impAfterRaw} erna, per 28 dagen`]
+  const lead = (g: Ga4Eval | null | undefined) => (g && g.measurement === "ok" && g.requests !== null && g.requests !== undefined ? g.requests : null)
+  const lb = lead(m.baseline.ga4), la = lead(p.ga4)
+  const result = classify({
+    enough: c.enough, impBefore: c.impBefore, impAfter: c.impAfter, clicksBefore: c.clicksBefore, clicksAfter: c.clicksAfter,
+    rawImpAfter: c.impAfterRaw, rawClicksAfter: c.clicksAfterRaw, countedClicks: m.baseline.page.clicks + p.page.clicks,
+    pagePosition: p.page.position, same: p.detail?.same ?? null,
+    focus: m.queries.length && c.qImpBefore > 0 ? { label: "Gemiddelde positie op de zoekwoorden van deze kans", before: m.baseline.queries.position, after: p.queries.position, impBefore: c.qImpBefore, impAfter: c.qImpAfterRaw, single: false } : null,
+    leads: lb !== null && la !== null ? { before: lb, after: la } : null,
+    control: p.detail?.control ?? null, corrected: !!p.growth, shifted: p.detail?.shifted ?? null, offTopic: p.detail?.offTopic ?? null,
+    base, baseReasons, provisional: !final,
+  })
+  // Een campagne in de meetperiode verklaart extra bezoek; nieuwe provincies vangt de vergelijking met andere pagina's op
+  const other = p.confounders.filter(x => !(p.detail?.control && x.startsWith("Provincie")))
+  if (other.length) { if (result.certainty === "hoog") result.certainty = "redelijk"; result.certaintyReasons.push(`mogelijk ook van invloed: ${other.join("; ")}`) }
+  const e = effectOf(result.key)
+  return { outcome: e === "positief" ? "succesvol" : e === "negatief" ? "niet_succesvol" : "onduidelijk", result, final, at, reasons: result.reasons }
 }
+export const updateEvidence = (j: UpdateJudgement): UpdateMeasure["evidence"] => (j.result?.key === "geen-data" ? "te weinig data" : learnOutcome(j.result) ? "telt mee" : "telt niet mee")
+export const updateLabel = (j: UpdateJudgement) => (j.result ? `${j.final ? "" : "Voorlopig: "}${j.final ? RESULT[j.result.key].label : RESULT[j.result.key].label.toLowerCase()}` : null)
 
-const nl1 = (n: number | null) => (n === null ? "—" : String(Math.round(n * 10) / 10).replace(".", ","))
-const pctNl = (r: number) => `${r > 0 ? "+" : ""}${Math.round(r * 100)}%`
-
-// Oordeel volgens vaste regels. Na 7 en 14 dagen voorlopig; na 28 dagen definitief, of na 56 dagen
-// als er na 28 dagen te weinig data was.
-export const MIX_NUANCE = "meer zichtbaar, gemiddelde positie lager"
-// Veel meer vertoningen voor de pagina als geheel: +50% en minstens +100 per 28 dagen
-export const pageSurge = (c: ReturnType<typeof compare>) => c.enough && c.impAfter >= Math.max(c.impBefore * 1.5, c.impBefore + 100)
-export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "queries">): { outcome: UpdateOutcome | null; final: boolean; at: UpdateMilestone | null; reasons: string[]; nuance?: string | null } {
-  const latestKey = ([56, 28, 14, 7] as const).find(d => m.points[`d${d}`])
-  if (!m.baseline || !latestKey) return { outcome: null, final: false, at: null, reasons: [], nuance: null }
-  const p = m.points[`d${latestKey}`]!
-  const c = compare(m.baseline, p)
-  const reasons: string[] = []
-  const hasQueries = m.queries.length > 0 && (c.qImpBefore > 0 || p.queries.impressions > 0)
-  const pv = positionCheck(c)
-  const posV = hasQueries ? pv.verdict : null
-  if (hasQueries) {
-    reasons.push(c.qImpBefore > 0
-      ? `Positie op de zoekwoorden van deze kans: ${nl1(c.qPosBefore)} → ${nl1(p.queries.impressions > 0 ? c.qPosAfter : null)}${posV === "succesvol" ? " (duidelijk beter)" : posV === "niet_succesvol" ? " (duidelijk slechter)" : ""}.`
-      : `De pagina verscheen vóór de aanpassing niet in Google voor deze zoekwoorden; nu op positie ${nl1(c.qPosAfter)}.`)
-    if (pv.note) reasons.push(pv.note)
-  } else if (m.queries.length) reasons.push("De pagina verschijnt (nog) niet in Google voor de zoekwoorden van deze kans.")
-
-  const clickDiff = c.clicksAfter - c.clicksBefore
-  const up = c.clicksAfter >= c.clicksBefore * 1.2 && clickDiff >= 3
-  const down = c.clicksAfter <= c.clicksBefore * 0.8 && -clickDiff >= 3
-  const growthNote = c.growth && Math.abs(c.growth - 1) >= 0.05 ? `, gecorrigeerd voor de hele site (${pctNl(c.growth - 1)})` : ""
-  reasons.push(`Klikken uit Google op de pagina: ${nl1(c.clicksBefore)} → ${nl1(c.clicksAfter)} per 28 dagen${growthNote}${c.clicksBefore > 0 ? ` (${pctNl(clickDiff / c.clicksBefore)})` : ""}.`)
-  reasons.push(`Vertoningen: ${c.impBefore} → ${c.impAfter} per 28 dagen.`)
-
-  const gb = m.baseline.ga4, ga = p.ga4
-  if (gb && ga) {
-    const leads = (g: Ga4Eval) => (g.measurement === "ok" ? g.requests || 0 : 0) + (g.contacts || 0)
-    reasons.push(`Bezoek (GA4): ${gb.views} → ${ga.views}× bekeken; aanvragen via de pagina: ${leads(gb)} → ${leads(ga)}. Ter informatie: aanvragen zijn per pagina te schaars om op te beoordelen.`)
-  }
-  if (p.confounders.length) reasons.push(`Mogelijk ook van invloed: ${p.confounders.join("; ")}.`)
-
-  let pageNuance = false
-  let outcome: UpdateOutcome
-  if (!c.enough) { outcome = "onduidelijk"; reasons.unshift(`Te weinig data: minder dan ${UPDATE_MIN_IMPRESSIONS} vertoningen per 28 dagen, dus geen betrouwbaar oordeel.`) }
-  else if (posV === "succesvol" && !down) outcome = "succesvol"
-  // Veel meer zichtbaar op de zoekwoorden van deze kans, gemiddelde positie lager door nieuwe zoekopdrachten
-  else if (hasQueries && pv.mix && !down) outcome = "succesvol"
-  else if (up && posV !== "niet_succesvol") outcome = "succesvol"
-  else if (posV === "niet_succesvol" && !up) outcome = "niet_succesvol"
-  else if (down && posV !== "succesvol") outcome = "niet_succesvol"
-  // Pagina als geheel veel zichtbaarder (gecorrigeerd voor de hele site), zonder minder klikken en zonder
-  // dat de positie op de kans-zoekwoorden duidelijk zakte: positief, met de nuance erbij
-  else if (pageSurge(c) && posV !== "niet_succesvol") { outcome = "succesvol"; pageNuance = true }
-  else outcome = "onduidelijk"
-  const pagePosDown = p.page.position !== null && m.baseline.page.position !== null && p.page.position >= m.baseline.page.position + 1
-  const nuance = outcome !== "succesvol" ? null
-    : hasQueries && pv.mix && posV !== "succesvol" ? MIX_NUANCE
-    : pageNuance ? (pagePosDown ? MIX_NUANCE : "veel meer zichtbaar") : null
-  if (pageNuance) reasons.push(`De pagina is veel zichtbaarder geworden: ${c.impBefore} → ${c.impAfter} vertoningen per 28 dagen (gecorrigeerd voor de hele site)${pagePosDown ? `; de gemiddelde positie van de pagina zakte van ${nl1(m.baseline.page.position)} naar ${nl1(p.page.position)}, doordat er nieuwe zoekopdrachten lager bij kwamen` : ""}.`)
-  return { outcome, final: latestKey === 56 || (latestKey === 28 && c.enough), at: latestKey, reasons, nuance }
-}
-
-export const UPDATE_RULE = `Geslaagd als de pagina op de zoekwoorden van deze kans duidelijk stijgt (${POSITION_RULE}) zonder minder klikken, of als de klikken uit Google minstens 20% (en minimaal 3) hoger liggen zonder dat de positie duidelijk zakt. Andersom is niet geslaagd; daartussen is geen duidelijk effect. Klikken worden gecorrigeerd voor groei of krimp van de hele site.`
+export const UPDATE_RULE = `Winst is meer aanvragen, duidelijk meer klikken (minstens 20% en 5 per 28 dagen) of een betere positie op dezelfde zoekopdrachten (minstens 2 posities én 15%, bij minimaal ${POSITION_MIN} vertoningen vóór en erna). Alleen meer vertoningen is nog geen winst. Klikken en vertoningen zijn gecorrigeerd voor hoe niet-aangepaste pagina's het in dezelfde periode deden, of voor de hele site zolang die vergelijking er nog niet is.`
 
 export const OUTCOME_META: Record<UpdateOutcome, { label: string; tone: "success" | "error" | "neutral" }> = {
   succesvol: { label: "Geslaagd", tone: "success" },
@@ -195,7 +152,7 @@ export function updateTry(i: { id: string; title: string; advice?: string | null
   const last = u.points.d56 || u.points.d28 || u.points.d14 || u.points.d7
   return {
     key: `content:${i.id}`, route: "inhoud", page: u.page, query: u.queries[0] || null, date: u.changed_at, outcome: u.outcome,
-    summary: last && j.reasons.length ? j.reasons.find(r => r.startsWith("Positie") || r.startsWith("Klikken")) || null : null,
+    summary: last && j.reasons.length ? `${updateLabel(j)}. ${j.reasons[0]}` : null,
     confounders: last?.confounders || [],
     description: `Pagina bijgewerkt via contentkans "${i.title}"`,
   }

@@ -45,7 +45,7 @@ function Item({ it }: { it: NewsItem }) {
       {it.sub && <p className="subtle small" style={{ margin: "-4px 0 8px" }}>{it.sub}</p>}
 
       <section aria-labelledby={`na-${it.key}`} className="news-block">
-        <h4 id={`na-${it.key}`} className="news-h"><FlaskConical aria-hidden />Analyse <Badge tone={it.verdict.tone} dot>{it.verdict.label}</Badge></h4>
+        <h4 id={`na-${it.key}`} className="news-h"><FlaskConical aria-hidden />Analyse <Badge tone={it.verdict.tone} dot>{it.verdict.label}</Badge>{it.verdict.certainty && <span className="subtle small" style={{ fontWeight: 400 }}>{it.verdict.certainty}</span>}</h4>
         <p className="news-headline">{it.headline}</p>
         {it.figures.length > 0 && <div className="news-figs">{it.figures.map(f => <Figure key={f.label} f={f} />)}</div>}
         {it.analysis.length > 0 && <ul className="news-list">{it.analysis.map((a, i) => <li key={i}>{a}</li>)}</ul>}
@@ -123,8 +123,8 @@ export default function MeasurementNews() {
   if (!open || !news) return null
   const items = news.items, it = items[i], last = i === items.length - 1
   const tally = [
-    ["success", "positief of geslaagd"], ["error", "negatief of niet geslaagd"], ["neutral", "zonder duidelijk verschil"],
-  ].map(([tone, word]) => ({ n: items.filter(x => (x.verdict.tone === "info" || x.verdict.tone === "warning" ? "neutral" : x.verdict.tone) === tone).length, word })).filter(x => x.n)
+    ["success", "winst"], ["progress", "goed op weg"], ["warning", "kan beter"], ["error", "verslechterd"], ["neutral", "zonder duidelijk effect"],
+  ].map(([tone, word]) => ({ n: items.filter(x => (x.verdict.tone === "info" ? "neutral" : x.verdict.tone) === tone).length, word })).filter(x => x.n)
 
   const LogBlock = () => news.log.length > 0 ? (
     <section className="news-block" aria-labelledby="news-log">
@@ -155,7 +155,7 @@ export default function MeasurementNews() {
                       <span className={`news-dot news-dot-${x.verdict.tone}`} aria-hidden />
                       <span className="news-ov-text">
                         <b>{x.title}</b>
-                        <span className="subtle small">{x.kindLabel} · na {x.day} dagen · {x.verdict.label}</span>
+                        <span className="subtle small">{x.kindLabel} · na {x.day} dagen · {x.verdict.label}{x.verdict.certainty ? ` · ${x.verdict.certainty}` : ""}</span>
                       </span>
                       <ChevronRight aria-hidden className="news-ov-chev" />
                     </button>

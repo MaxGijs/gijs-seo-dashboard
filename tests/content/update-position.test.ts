@@ -1,75 +1,105 @@
-// Bijgewerkte pagina: positie eerlijk beoordelen (mix-effect, te weinig vertoningen, verdwenen)
+// Uitkomst en zekerheid van een meting (lib/effects.ts), voor bijgewerkte pagina's en SEO-metingen
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { judgeUpdate, positionCheck, compare } from "../../lib/content/update"
+import { judgeUpdate, updateEvidence } from "../../lib/content/update"
+import { classify, learnOutcome, offTopicOf, sameQueries, sameVerdict, summarizeResults, type EffectFacts } from "../../lib/effects"
+import { evaluate, withResult } from "../../lib/measureLogic"
 
-const snap = (pageImp: number, pageClicks: number, pagePos: number, qImp: number, qPos: number | null) =>
-  ({ page: { impressions: pageImp, clicks: pageClicks, position: pagePos }, queries: { impressions: qImp, clicks: 0, position: qPos }, ga4: null })
-const point = (days: number, s: any) => ({ ...s, days: 28, measured_at: "2026-12-20", window: { start: "", end: "", days }, growth: 1, confounders: [] })
-const m = (base: any, p: any, queries = ["q1", "q2"]) => ({ baseline: base, points: { d28: point(28, p) }, queries }) as any
+const facts = (o: Partial<EffectFacts>): EffectFacts => ({
+  enough: true, impBefore: 400, impAfter: 420, clicksBefore: 10, clicksAfter: 11, rawImpAfter: 420, rawClicksAfter: 11, countedClicks: 60,
+  pagePosition: 14, same: null, control: { ratio: 1, pages: 40, scope: "/kennis" }, corrected: true, base: "hoog", baseReasons: [], provisional: false, ...o,
+})
+const same = (before: number, after: number, o = {}) => ({ n: 6, better: 0, worse: 0, before, after, impBefore: 200, impAfter: 200, lostShare: 0, ...o })
+const key = (o: Partial<EffectFacts>) => classify(facts(o)).key
 
-test("veel meer vertoningen en lagere gemiddelde positie: niet slechter (mix-effect)", () => {
-  const j = judgeUpdate(m(snap(400, 10, 12, 100, 9), snap(900, 11, 14, 400, 14)))
-  assert.equal(j.outcome, "succesvol")
-  assert.equal(j.nuance, "meer zichtbaar, gemiddelde positie lager")
-  assert.ok(j.reasons.some(r => /meer zoekopdrachten/.test(r)))
+test("alleen meer vertoningen is geen winst: meer zichtbaar, telt niet mee in de lessen", () => {
+  const r = classify(facts({ impAfter: 900, rawImpAfter: 900 }))
+  assert.equal(r.key, "zichtbaar")
+  assert.equal(learnOutcome(r), null)
+})
+test("elke uitkomst", () => {
+  assert.equal(key({}), "gelijk")
+  assert.equal(key({ clicksAfter: 20, rawClicksAfter: 20 }), "bezoekers")
+  assert.equal(key({ clicksBefore: 20, clicksAfter: 10, rawClicksAfter: 10 }), "slechter")
+  assert.equal(key({ same: same(14, 9) }), "hoger")
+  assert.equal(key({ same: same(8, 12) }), "slechter")
+  assert.equal(key({ leads: { before: 1, after: 4 } }), "aanvragen")
+  assert.equal(key({ pagePosition: 6, rawImpAfter: 800, rawClicksAfter: 3, clicksBefore: 2, clicksAfter: 3 }), "gezien")
+  assert.equal(key({ impAfter: 900, offTopic: { share: 0.8, impressions: 400, examples: ["huurwoning"] } }), "publiek")
+  assert.equal(key({ impAfter: 900, clicksAfter: 20, rawClicksAfter: 20, shifted: { page: "/x", before: 300, after: 40 } }), "verschoven")
+  assert.equal(key({ enough: false }), "geen-data")
+})
+test("lagere gemiddelde positie bij veel meer vertoningen telt niet als slechter; zonder groei wel", () => {
+  const focus = { label: "Gemiddelde positie", before: 9, after: 14, impBefore: 100, impAfter: 400, single: false }
+  assert.equal(key({ impAfter: 900, focus }), "zichtbaar")
+  assert.equal(key({ focus }), "slechter")
+  // Per zoekopdracht vergeleken gaat vóór het gemiddelde: ook bij groei kan de pagina echt gezakt zijn
+  assert.equal(key({ impAfter: 900, focus, same: same(8, 13) }), "slechter")
+})
+test("minimaal 20 vertoningen vóór en erna voor de positie", () => {
+  assert.equal(sameVerdict(same(50, 16, { impBefore: 19 })), null)
+  assert.equal(sameVerdict(same(50, 16, { impAfter: 11 })), null)
+  assert.equal(sameVerdict(same(50, 16, { impBefore: 20, impAfter: 20 })), "beter")
+})
+test("zelfde zoekopdrachten: nieuwe trekken het gemiddelde niet omlaag, verdwenen top 20 telt wel", () => {
+  const q = (query: string, impressions: number, position: number) => ({ query, impressions, clicks: 0, position })
+  const s = sameQueries([q("a", 100, 8), q("b", 50, 12)], [q("a", 120, 8), q("b", 60, 12), q("nieuw", 900, 60)])!
+  assert.equal(s.before, s.after)
+  assert.equal(sameVerdict(sameQueries([q("a", 100, 8), q("b", 20, 12)], [q("b", 40, 12)])), "slechter")
+  assert.equal(sameVerdict(sameQueries([q("a", 100, 56)], [])), null)
+})
+test("verkeerd publiek: woorden van de pagina zelf en diensten zijn nooit fout", () => {
+  const q = (query: string) => ({ query, impressions: 50, clicks: 0, position: 20 })
+  const o = offTopicOf([], [q("condens ramen binnen"), q("voetbal uitslagen"), q("dakisolatie kosten")], "/kennis/condens-op-ramen", x => x.includes("dakisolatie"))!
+  assert.deepEqual(o.examples, ["voetbal uitslagen"])
+})
+test("zekerheid: zonder vergelijkingsgroep of voorlopig nooit hoog, weinig klikken laag", () => {
+  assert.equal(classify(facts({ same: same(14, 9) })).certainty, "hoog")
+  assert.equal(classify(facts({ same: same(14, 9), control: null })).certainty, "redelijk")
+  assert.equal(classify(facts({ same: same(14, 9), provisional: true })).certainty, "redelijk")
+  assert.equal(classify(facts({ clicksBefore: 1, clicksAfter: 8, rawClicksAfter: 8, countedClicks: 9 })).certainty, "laag")
+  assert.equal(learnOutcome({ key: "bezoekers", certainty: "laag" }), null)
+  assert.equal(learnOutcome({ key: "hoger", certainty: "redelijk" }), "succesvol")
+  assert.equal(learnOutcome({ key: "gezien", certainty: "hoog" }), null)
+})
+test("familie: uitkomst van de meerderheid, anders wisselend", () => {
+  const r = (k: any) => ({ key: k, certainty: "redelijk" as const, reasons: [], certaintyReasons: [] })
+  assert.equal(summarizeResults([r("hoger"), r("hoger"), r("slechter"), r("geen-data")]).key, "hoger")
+  const m = summarizeResults([r("hoger"), r("slechter")])
+  assert.equal(m.key, "gelijk"); assert.equal(m.mixed, true)
 })
 
-test("lagere positie zonder groei in vertoningen blijft slechter", () => {
-  const j = judgeUpdate(m(snap(400, 10, 12, 100, 9), snap(400, 10, 14, 100, 14)))
-  assert.equal(j.outcome, "niet_succesvol")
+// ── Bijgewerkte pagina ──
+const snap = (imp: number, clicks: number, position: number, qImp: number, qPos: number | null) => ({ page: { impressions: imp, clicks, position }, queries: { impressions: qImp, clicks: 0, position: qPos }, ga4: null })
+const upd = (base: any, p: any, days: 14 | 28, o = {}) => ({ baseline: base, points: { [`d${days}`]: { ...p, days, measured_at: "", window: { start: "", end: "", days }, growth: 1, confounders: [], ...o } }, queries: ["q"] }) as any
+
+test("bijgewerkte pagina: gecorrigeerd voor niet-aangepaste pagina's", () => {
+  const detail = (ratio: number) => ({ detail: { same: null, shifted: null, offTopic: null, control: { ratio, pages: 40, scope: "/kennis" } } })
+  assert.equal(judgeUpdate(upd(snap(400, 2, 14, 0, null), snap(900, 3, 15, 0, null), 28, detail(1))).result!.key, "zichtbaar")
+  assert.equal(judgeUpdate(upd(snap(400, 2, 14, 0, null), snap(900, 3, 15, 0, null), 28, detail(2.2))).result!.key, "gelijk")
+})
+test("bijgewerkte pagina: smalle basis is geen winst en telt niet mee", () => {
+  const condens = judgeUpdate(upd(snap(504, 0, 34.7, 19, 56.4), snap(373, 0, 27.2, 46, 20.4), 14))
+  assert.notEqual(condens.outcome, "succesvol")
+  const dak = judgeUpdate(upd(snap(174, 0, 34.8, 46, 50.1), snap(81, 1, 28.1, 5, 16.2), 14))
+  assert.notEqual(dak.outcome, "succesvol")
+  assert.notEqual(updateEvidence(judgeUpdate(upd(snap(238, 1, 6.7, 0, null), snap(940, 2, 12, 0, null), 28))), "telt mee")
 })
 
-test("te weinig vertoningen op de zoekwoorden: positie telt niet mee", () => {
-  const c = compare(snap(200, 1, 10.8, 4, 12.8) as any, point(28, snap(200, 6, 23, 0, null)) as any)
-  assert.equal(positionCheck(c).verdict, null)
+// ── SEO-meting ──
+const tot = (impressions: number, position: number, clicks = 5) => ({ impressions, clicks, ctr: clicks / impressions, position, queries: 10 })
+const scoped = (b: number, a: number, pos: number) => ({ scope: "pagina", pages: ["/p"], queries: [], beforeWindow: { start: "", end: "" }, afterWindow: { start: "", end: "" }, before: tot(b, 12), after: tot(a, pos), main: { label: "Gemiddelde positie van de doelpagina", before: 12, after: pos }, perQuery: [], weeklyAfter: [pos, pos] }) as any
+const base = { day: 28, metric: "position" as const, changedAt: "2026-11-20", crawl: { state: "verwerkt", total: 1, crawled: 1 } as any, otherChanges: [], context: [] }
+test("SEO: meer vertoningen is neutraal, echte daling negatief", () => {
+  const up = evaluate({ ...base, scoped: scoped(400, 1000, 16) })
+  assert.equal(up.result!.key, "zichtbaar"); assert.equal(up.effect, "neutraal")
+  assert.match(up.headline, /Meer zichtbaar/)
+  const down = evaluate({ ...base, scoped: scoped(400, 420, 16) })
+  assert.equal(down.result!.key, "slechter"); assert.equal(down.effect, "negatief")
 })
-
-test("verdwenen voor zoekwoorden waar de pagina niet echt stond (positie 56): niet slechter", () => {
-  const j = judgeUpdate(m(snap(454, 1, 45.6, 202, 56.1), snap(762, 0, 30.1, 0, null)))
-  assert.notEqual(j.outcome, "niet_succesvol")
-})
-
-test("verdwenen terwijl de pagina in de top 20 stond: wel slechter", () => {
-  const c = compare(snap(400, 5, 8, 120, 8) as any, point(28, snap(300, 4, 9, 0, null)) as any)
-  assert.equal(positionCheck(c).verdict, "niet_succesvol")
-})
-
-import { evaluate } from "../../lib/measureLogic"
-
-test("SEO, positie van de hele pagina: lager door veel meer vertoningen telt niet als slechter", () => {
-  const tot = (impressions: number, position: number, clicks = 5) => ({ impressions, clicks, ctr: clicks / impressions, position, queries: 10 })
-  const scoped = (bImp: number, aImp: number, aPos: number) => ({
-    scope: "pagina", pages: ["/p"], queries: [], beforeWindow: { start: "", end: "" }, afterWindow: { start: "", end: "" },
-    before: tot(bImp, 12), after: tot(aImp, aPos), main: { label: "Gemiddelde positie van de doelpagina", before: 12, after: aPos },
-    perQuery: [], weeklyAfter: [aPos, aPos],
-  }) as any
-  const base = { day: 28, metric: "position" as const, changedAt: "2026-11-20", crawl: { state: "verwerkt", total: 1, crawled: 1 } as any, otherChanges: [], context: [] }
-  const mix = evaluate({ ...base, scoped: scoped(400, 1000, 16) })
-  assert.equal(mix.effect, "positief")
-  assert.equal(mix.nuance, "meer zichtbaar, gemiddelde positie lager")
-  assert.match(mix.headline, /Positief effect: meer zichtbaar, gemiddelde positie lager/)
-  const worse = evaluate({ ...base, scoped: scoped(400, 420, 16) })
-  assert.equal(worse.effect, "negatief")
-})
-
-test("weinig maar genoeg vertoningen en duidelijk beter (positie 56 → 20): geslaagd", () => {
-  const j = judgeUpdate(m(snap(504, 0, 34.7, 19, 56.4), snap(746, 0, 27.2, 92, 20.4)))
-  assert.equal(j.outcome, "succesvol")
-  assert.equal(j.nuance, null)
-})
-
-test("pagina veel zichtbaarder zonder kans-zoekwoorddata: geslaagd met nuance", () => {
-  const j = judgeUpdate(m(snap(238, 1, 6.7, 0, null), snap(940, 1, 8.2, 0, null)))
-  assert.equal(j.outcome, "succesvol")
-  assert.equal(j.nuance, "meer zichtbaar, gemiddelde positie lager")
-  const k = judgeUpdate(m(snap(238, 1, 6.7, 0, null), snap(940, 1, 7.0, 0, null)))
-  assert.equal(k.nuance, "veel meer zichtbaar")
-})
-
-test("genoeg data wordt geteld zonder groeicorrectie (site +150%)", () => {
-  const base = snap(174, 0, 34.8, 46, 50.1)
-  const p = { ...point(14, snap(162, 1, 28.1, 11, 16.2)), growth: 2.5 }
-  const j = judgeUpdate({ baseline: base, points: { d14: p }, queries: ["a"] } as any)
-  assert.equal(j.outcome, "succesvol")
+test("SEO: oude meting zonder uitkomst wordt afgeleid uit de opgeslagen cijfers", () => {
+  const { result, ...old } = evaluate({ ...base, scoped: scoped(400, 1000, 16) })
+  const x = withResult({ ...old, effect: "positief", headline: "Positief effect." } as any)
+  assert.equal(x.result!.key, "zichtbaar"); assert.equal(x.effect, "neutraal")
+  assert.match(x.headline, /Meer zichtbaar/)
 })

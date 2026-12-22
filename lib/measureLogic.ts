@@ -13,6 +13,8 @@
 // Beoordeeld wordt alleen wat de wijziging raakt: de aangepaste pagina's en de relevante zoekopdrachten,
 // niet de hele website. Geen data is nooit "nul resultaat", maar "onvoldoende data".
 
+import { classify, effectOf, RESULT, sameQueries, type EffectDetail, type EffectResult } from "./effects"
+
 export const LAG = 3
 export const CRAWL_DAY = 7
 export const EARLY_DAY = 14
@@ -61,6 +63,7 @@ export interface Scoped {
   weeklyAfter: number[]             // gemiddelde positie per week na de wijziging
   points?: PagePoint[]              // per aangepaste pagina (als het er meer dan één zijn)
   ranking?: Ranking | null          // hoofdzoekwoord: welke URL toont Google?
+  detail?: EffectDetail | null      // alle dezelfde zoekopdrachten vergeleken, plus niet-aangepaste pagina's
 }
 export interface Crawl { state: CrawlState; crawled: number; total: number; pages: { path: string; lastCrawl: string | null }[] }
 
@@ -78,7 +81,7 @@ export interface Report {
   rows: Row[]
   points: PointResult[]
   why: string[]                 // wat het signaal bepaalde
-  nuance?: string | null        // bijv. "meer zichtbaar, gemiddelde positie lager" (mix-effect)
+  result?: EffectResult         // uitkomst en zekerheid (lib/effects.ts); bij oude metingen afgeleid
   missing: string[]             // wat er nog ontbreekt (bij onvoldoende data of verlengen)
   extendReasons: string[]
   influencedBy: string[]        // andere aanpassingen aan dezelfde pagina of zoekopdracht in de meetperiode
@@ -182,6 +185,55 @@ export interface EvalInput {
   kind?: "experiment" | "meting" | "validatie"
 }
 
+// Uitkomst uit de gemeten cijfers, omgerekend naar 28 dagen en (als bekend) gecorrigeerd voor hoe
+// niet-aangepaste pagina's het in dezelfde periode deden.
+function resultFrom(s: Scoped | null, day: number, metric: "position" | "ctr", enough: boolean, base: Level, baseReasons: string[], provisional: boolean): EffectResult {
+  const k = BASELINE_DAYS / day, d = s?.detail || null, g = d?.control?.ratio || 1
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  const zero = { impressions: 0, clicks: 0, ctr: 0, position: null as number | null, queries: 0 }
+  const b = s?.before || zero, a = s?.after || zero
+  const nums = (side: "before" | "after") => (s?.perQuery || []).map(q => ({ query: q.query, ...q[side] }))
+  const single = !!s && s.main.label.startsWith("Positie op")
+  const tracked = single ? s!.perQuery.find(q => s!.main.label === `Positie op "${q.query}"`) : undefined
+  return classify({
+    enough, impBefore: Math.round(b.impressions * k), impAfter: Math.round((a.impressions * k) / g), clicksBefore: r1(b.clicks * k), clicksAfter: r1((a.clicks * k) / g),
+    rawImpAfter: Math.round(a.impressions * k), rawClicksAfter: r1(a.clicks * k), countedClicks: b.clicks + a.clicks,
+    pagePosition: s && s.scope !== "zoekwoord" ? a.position : null,
+    same: d?.same ?? sameQueries(nums("before"), nums("after"), k, k),
+    focus: s && metric !== "ctr" ? { label: s.main.label, before: s.main.before, after: s.main.after, impBefore: tracked ? tracked.before.impressions * k : null, impAfter: tracked ? tracked.after.impressions * k : null, single: single || s.scope === "zoekwoord" } : null,
+    ctr: metric === "ctr" ? { before: b.ctr, after: a.ctr } : null,
+    control: d?.control ?? null, corrected: false, shifted: d?.shifted ?? null, offTopic: d?.offTopic ?? null,
+    base, baseReasons, provisional,
+  })
+}
+
+// Metingen van vóór deze regels hebben nog geen uitkomst: afleiden uit de opgeslagen cijfers, met passende teksten
+export function withResult(rep: Report, scoped?: Scoped | null, changedAt?: string): Report {
+  if (rep.result) return rep
+  let result: EffectResult
+  if (scoped || rep.rows?.length) {
+    const val = (k: string) => rep.rows.find(r => r.key === k)
+    const tot = (side: "before" | "after"): Totals => ({ impressions: val("impressions")?.[side] ?? 0, clicks: val("clicks")?.[side] ?? 0, ctr: val("ctr")?.[side] ?? 0, position: null, queries: val("queries")?.[side] ?? 0 })
+    const main = val("position")
+    const s: Scoped = scoped || { scope: "pagina", pages: [], queries: [], beforeWindow: null as any, afterWindow: null as any, before: tot("before"), after: tot("after"), main: { label: main?.label || "Gemiddelde positie", before: main?.before ?? null, after: main?.after ?? null }, perQuery: [], weeklyAfter: [] }
+    result = resultFrom(s, rep.day, rep.rows?.[0]?.key === "ctr" ? "ctr" : "position", rep.effect !== "onvoldoende" && rep.status !== "wacht", rep.reliability.level, rep.reliability.reasons || [], !rep.final)
+  } else {
+    result = { key: rep.effect === "positief" ? "hoger" : rep.effect === "negatief" ? "slechter" : rep.effect === "neutraal" ? "gelijk" : "geen-data", certainty: rep.reliability?.level || "laag", reasons: [], certaintyReasons: rep.reliability?.reasons || [] }
+  }
+  const out = { ...rep, result, effect: effectOf(result.key) }
+  if (rep.effect === "onvoldoende" || rep.status === "wacht" || rep.extend) return out
+  const o = RESULT[result.key]
+  const until = changedAt ? ` De eindmeting volgt rond ${ds(measureDate(changedAt, FINAL_DAY))}.` : ""
+  return {
+    ...out, status: rep.final ? (out.effect as StatusKey) : rep.status,
+    advice: out.effect === "positief" ? "behouden" : out.effect === "negatief" ? "onderzoeken" : !rep.final ? "verder meten" : result.key === "zichtbaar" ? "behouden" : result.key === "gelijk" ? "opnieuw optimaliseren" : "onderzoeken",
+    headline: rep.final ? `${o.label}.` : `Eerste beoordeling: ${o.label.toLowerCase()}.`,
+    explanation: rep.final ? `Na ${rep.day} dagen: ${o.meaning}` : `Voorlopig resultaat na ${rep.day} dagen, geen conclusie. ${o.meaning}${until}`,
+    next: rep.final ? o.next : `Laat de aangepaste pagina's liever ongemoeid tot de eindmeting.${out.effect === "negatief" ? " Kijk intussen of er iets anders aan de pagina is veranderd; draai de wijziging nog niet terug." : ""}`,
+    contribution: result.key === "gelijk" ? "Niet zichtbaar: de verandering valt binnen de normale schommeling." : `Mogelijk: de verandering valt samen met de wijziging${result.certainty === "laag" ? ", maar de zekerheid is laag" : ""}.`,
+  }
+}
+
 export function evaluate(i: EvalInput): Report {
   const provisional = i.day < FINAL_DAY
   const lastDay = i.day >= EXTENDED_DAY
@@ -206,40 +258,36 @@ export function evaluate(i: EvalInput): Report {
 
   // ── Signaal: meerdere zoekopdrachten en meetwaarden, niet alleen één gemiddelde positie ──
   let effect: Effect = "onvoldoende"
-  let mix = false                   // meer zichtbaar, maar lagere gemiddelde positie
-  const drivers: string[] = []      // wat het signaal echt bepaalde (voor de kernuitleg)
   if (s && enough && !crawlPending) {
-    let score = 0
-    const push = (line: string, delta: number) => { why.push(line); if (delta) drivers.push(line); score += delta }
+    // Toelichting per meetwaarde; de uitkomst zelf komt uit de gedeelde regels (lib/effects.ts)
+    const push = (line: string) => { why.push(line) }
     const m = s.main
     if (i.metric === "ctr") {
       const up = s.after.ctr >= Math.max(s.before.ctr * 1.2, s.before.ctr + 0.002), down = s.after.ctr <= s.before.ctr * 0.8
-      if (up) push(`CTR steeg van ${nl(s.before.ctr * 100, 1)}% naar ${nl(s.after.ctr * 100, 1)}%.`, 2)
-      else if (down) push(`CTR daalde van ${nl(s.before.ctr * 100, 1)}% naar ${nl(s.after.ctr * 100, 1)}%.`, -2)
-      else push(`CTR ${nl(s.before.ctr * 100, 1)}% → ${nl(s.after.ctr * 100, 1)}%, binnen de normale schommeling.`, 0)
+      if (up) push(`CTR steeg van ${nl(s.before.ctr * 100, 1)}% naar ${nl(s.after.ctr * 100, 1)}%.`)
+      else if (down) push(`CTR daalde van ${nl(s.before.ctr * 100, 1)}% naar ${nl(s.after.ctr * 100, 1)}%.`)
+      else push(`CTR ${nl(s.before.ctr * 100, 1)}% → ${nl(s.after.ctr * 100, 1)}%, binnen de normale schommeling.`)
     } else if (m.before !== null && m.after !== null) {
       const b = m.before, a = m.after, step = posStep(b)
-      if ((b > 10 && a <= 10) || a <= b - step) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (beter).`, 2)
+      if ((b > 10 && a <= 10) || a <= b - step) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (beter).`)
       // Mix-effect: een gemiddelde over de hele pagina zakt vaak als de pagina bij veel meer (nieuwe)
       // zoekopdrachten verschijnt, want die komen er eerst laag bij. Dan niet als slechter tellen.
       else if ((a >= b + step || (b <= 10 && a > 10)) && m.label.startsWith("Gemiddelde positie") && afterImp >= Math.max(beforeImp * 1.5, beforeImp + 30))
-        { mix = true; push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${nl(beforeImp)} → ${nl(afterImp)} vertoningen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; per saldo is de pagina veel zichtbaarder geworden.`, 1) }
-      else if (a >= b + step || (b <= 10 && a > 10)) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (slechter).`, -2)
-      else push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, binnen de normale schommeling (±${nl(step, 1)}).`, 0)
-    } else if (m.before === null && m.after !== null && m.after <= 20) push(`De pagina verschijnt nu op het zoekwoord (positie ${nl(m.after, 1)}); vóór de wijziging niet.`, 2)
+        push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${nl(beforeImp)} → ${nl(afterImp)} vertoningen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; dat telt niet als slechter.`)
+      else if (a >= b + step || (b <= 10 && a > 10)) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (slechter).`)
+      else push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, binnen de normale schommeling (±${nl(step, 1)}).`)
+    } else if (m.before === null && m.after !== null && m.after <= 20) push(`De pagina verschijnt nu op het zoekwoord (positie ${nl(m.after, 1)}); vóór de wijziging niet.`)
     const qmin = Math.ceil((QUERY_MIN * i.day) / BASELINE_DAYS)
     const comparable = s.perQuery.filter(q => q.before.impressions >= qmin && q.after.impressions >= qmin && q.before.position !== null && q.after.position !== null)
     const up = comparable.filter(q => q.after.position! <= q.before.position! - queryStep(q.before.position!)).length
     const down = comparable.filter(q => q.after.position! >= q.before.position! + queryStep(q.before.position!)).length
-    const qd0 = up >= 2 && up >= 2 * Math.max(down, 1) ? 1 : down >= 2 && down >= 2 * Math.max(up, 1) ? -1 : 0
-    if (comparable.length) push(`Zoekopdrachten met genoeg vertoningen: ${up} beter, ${down} slechter, ${comparable.length - up - down} gelijk (van ${comparable.length}).`, qd0)
+    if (comparable.length) push(`Zoekopdrachten met genoeg vertoningen: ${up} beter, ${down} slechter, ${comparable.length - up - down} gelijk (van ${comparable.length}).`)
     const impPct = beforeImp ? (afterImp - beforeImp) / beforeImp : 0
-    if (impPct >= 0.2) push(`Vertoningen +${Math.round(impPct * 100)}%.`, 1); else if (impPct <= -0.2) push(`Vertoningen ${Math.round(impPct * 100)}%.`, -1)
+    if (impPct >= 0.2) push(`Vertoningen +${Math.round(impPct * 100)}%.`); else if (impPct <= -0.2) push(`Vertoningen ${Math.round(impPct * 100)}%.`)
     const cd = s.after.clicks - s.before.clicks, cPct = s.before.clicks ? cd / s.before.clicks : 0
-    if (cd >= 3 && cPct >= 0.2) push(`Klikken +${nl(cd)} (+${Math.round(cPct * 100)}%).`, 1); else if (cd <= -3 && cPct <= -0.2) push(`Klikken ${nl(cd)} (${Math.round(cPct * 100)}%).`, -1)
+    if (cd >= 3 && cPct >= 0.2) push(`Klikken +${nl(cd)} (+${Math.round(cPct * 100)}%).`); else if (cd <= -3 && cPct <= -0.2) push(`Klikken ${nl(cd)} (${Math.round(cPct * 100)}%).`)
     const qd = s.after.queries - s.before.queries
     if (s.before.queries >= 5 && Math.abs(qd) >= Math.max(3, s.before.queries * 0.2)) why.push(`Zichtbaar op ${qd > 0 ? "meer" : "minder"} zoekopdrachten (${nl(s.before.queries)} → ${nl(s.after.queries)}).`)
-    effect = score >= 2 ? "positief" : score <= -2 ? "negatief" : "neutraal"
   }
 
   // ── Per aangepaste pagina (meetpunten binnen één experiment) ──
@@ -275,6 +323,10 @@ export function evaluate(i: EvalInput): Report {
   let level: Level = !s || !enough || crawlPending ? "laag" : pts >= 5 ? "hoog" : pts >= 3 ? "redelijk" : "laag"
   if (provisional && level === "hoog") { level = "redelijk"; rel.push("voorlopig: pas 14 dagen gemeten") }
 
+  // ── Uitkomst en zekerheid ──
+  const result = resultFrom(s, i.day, i.metric, enough && !crawlPending, level, rel, provisional || extend)
+  effect = effectOf(result.key)
+
   // ── Wat Google toont ──
   const ranking = s?.ranking ?? null
   const otherUrl = ranking && ranking.intendedShown === false && ranking.shown[0] ? ranking.shown[0].page : null
@@ -286,7 +338,7 @@ export function evaluate(i: EvalInput): Report {
     : [posRow, `vertoningen ${nl(beforeImp)} → ${nl(afterImp)}`, `klikken ${nl(s.before.clicks)} → ${nl(s.after.clicks)}`].filter(Boolean).join("; ") + "."
   const contribution = i.otherChanges.length ? "Niet aan één wijziging toe te schrijven: in dezelfde periode is de pagina ook op een andere manier aangepast."
     : effect === "onvoldoende" ? "Nog niet te beoordelen."
-    : effect === "neutraal" ? "Niet zichtbaar: de verandering valt binnen de normale schommeling."
+    : effect === "neutraal" ? (result.key === "gelijk" ? "Niet zichtbaar: de verandering valt binnen de normale schommeling." : "Mogelijk: de verandering valt samen met de wijziging, maar levert nog geen winst op.")
     : `Mogelijk: de ${effect === "positief" ? "verbetering" : "verslechtering"} valt samen met de wijziging en is groter dan de normale schommeling${level === "laag" ? ", maar de gegevens zijn beperkt" : ""}.`
 
   // ── Vervolgadvies (concreet, ook na 14 dagen) ──
@@ -295,20 +347,18 @@ export function evaluate(i: EvalInput): Report {
   if (effect === "onvoldoende" || crawlPending) advice = "verder meten"
   else if (effect === "positief") advice = "behouden"
   else if (effect === "negatief") advice = "onderzoeken"
-  else advice = provisional ? "verder meten" : "opnieuw optimaliseren"
+  else advice = provisional ? "verder meten" : result.key === "zichtbaar" ? "behouden" : result.key === "gelijk" ? "opnieuw optimaliseren" : "onderzoeken"
   if (otherUrl && effect !== "positief" && advice !== "verder meten") advice = "onderzoeken"
 
   // ── Status, kernzin, uitleg en vervolgstap ──
-  // Positief door veel meer zichtbaarheid terwijl de gemiddelde positie zakte: zeg dat er expliciet bij
-  const nuance = mix && effect === "positief" ? "meer zichtbaar, gemiddelde positie lager" : null
-  const sig = `${SIGNAL[effect].label.toLowerCase()}${nuance ? ` (${nuance})` : ""}`
+  const out = RESULT[result.key], sig = out.label.toLowerCase()
   let status: StatusKey, headline: string, explanation: string, next: string
   if (provisional) {
     status = crawlPending ? "wacht" : "vroeg"
     headline = crawlPending ? "Wacht op verwerking door Google." : `Eerste beoordeling: ${sig}.`
     explanation = crawlPending
       ? `Google heeft de aangepaste pagina's nog niet opnieuw verwerkt, dus er is nog geen inhoudelijk oordeel. De eindmeting volgt rond ${finalDate}.`
-      : `Voorlopig resultaat na 14 dagen, geen conclusie. ${effect === "onvoldoende" ? "Er zijn nog te weinig vertoningen; dat zegt niets over of de wijziging werkt." : effect === "neutraal" ? "De cijfers vallen binnen de normale schommeling." : drivers.join(" ")} De eindmeting volgt rond ${finalDate}.`
+      : `Voorlopig resultaat na 14 dagen, geen conclusie. ${effect === "onvoldoende" ? "Er zijn nog te weinig vertoningen; dat zegt niets over of de wijziging werkt." : out.meaning} De eindmeting volgt rond ${finalDate}.`
     next = advice === "behouden" ? `Behouden. De pagina is weer vrij om verder aan te werken; doe je dat vóór ${finalDate}, dan wordt de eindmeting als "mogelijk beïnvloed" gemarkeerd.`
       : advice === "onderzoeken" ? `Onderzoeken: kijk of er iets anders aan de pagina is veranderd${otherUrl ? ` en waarom Google voor het zoekwoord ${otherUrl} toont` : ""}. Draai de wijziging nog niet terug; de eindmeting volgt rond ${finalDate}.`
       : `Verder meten: laat de aangepaste pagina's ongemoeid tot de eindmeting rond ${finalDate}.`
@@ -324,11 +374,9 @@ export function evaluate(i: EvalInput): Report {
     next = "Opnieuw optimaliseren mag. Meet zulke kleine wijzigingen liever op pagina's met meer vertoningen, of combineer ze tot één groter experiment."
   } else {
     status = effect
-    headline = { positief: nuance ? `Positief effect: ${nuance}.` : "Positief effect.", neutraal: "Geen duidelijk effect.", negatief: "Mogelijk negatief effect." }[effect]
-    explanation = effect === "neutraal" ? `Na ${i.day} dagen vallen de cijfers binnen de normale schommeling.${why[0] ? ` ${why[0]}` : ""}` : `Na ${i.day} dagen: ${drivers.join(" ")}`
-    next = advice === "behouden" ? "Behouden. Probeer dezelfde aanpak op vergelijkbare pagina's."
-      : advice === "opnieuw optimaliseren" ? "Opnieuw optimaliseren: niet terugdraaien, maar probeer een grotere aanpassing (meer inhoud of meer interne links)."
-      : `Onderzoeken: controleer of er in dezelfde periode iets anders is veranderd${otherUrl ? ` en waarom Google ${otherUrl} toont` : ""}, en overweeg de wijziging (deels) terug te draaien.`
+    headline = `${out.label}.`
+    explanation = `Na ${i.day} dagen: ${out.meaning}`
+    next = `${out.next}${otherUrl && advice === "onderzoeken" ? ` Kijk ook waarom Google ${otherUrl} toont.` : ""}`
   }
   if (otherUrl) why.push(`Google toont voor "${ranking!.query}" vooral ${otherUrl} in plaats van de aangepaste pagina. Dat is een signaal om te onderzoeken, geen bewijs dat het experiment verkeerd is ingesteld.`)
   if (i.otherChanges.length) {
@@ -341,7 +389,7 @@ export function evaluate(i: EvalInput): Report {
     rows: s ? rowsOf(s.before, s.after, s.main, i.metric, s.scope !== "zoekwoord") : [],
     points, why, missing, extendReasons, influencedBy: i.otherChanges,
     observed, contribution, causal: CAUSAL, ranking,
-    headline, explanation, next, period, nuance,
+    headline, explanation, next, period, result,
   }
 }
 
@@ -352,7 +400,8 @@ const isNew = (r: any) => !!r && (r.v === 2 || !!r.report)
 
 // De laatste meting met een rapport (dag 56, 28 of 14)
 export function latestReport(e: ExpLike): Report | null {
-  return (e.result_56d?.report || e.result_28d?.report || e.result_14d?.report || null) as Report | null
+  const r = e.result_56d?.report ? e.result_56d : e.result_28d?.report ? e.result_28d : e.result_14d?.report ? e.result_14d : null
+  return r ? withResult(r.report, r.scoped, e.changed_at) : null
 }
 // De conclusie (dag 28 zonder verlenging, of dag 56)
 export function conclusionOf(e: ExpLike): { result: Record<string, any>; report: Report | null } | null {

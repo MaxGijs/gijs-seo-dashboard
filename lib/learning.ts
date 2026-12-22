@@ -12,6 +12,8 @@
 // 4. Elke les kan worden teruggedraaid; dat wordt vastgelegd.
 
 import { classifyPath } from "./pages"
+import { learnOutcome } from "./effects"
+import { withResult } from "./measureLogic"
 
 export type PosBucket = "1-3" | "4-7" | "8-15" | "16-30" | "30+"
 export interface Features {
@@ -158,7 +160,8 @@ export function measurementOutcome(rep: { final?: boolean; effect?: string; reli
   if (!rep?.final || !rep.effect || rep.effect === "onvoldoende") return null
   if (!rep.reliability?.level || rep.reliability.level === "laag") return null
   if (rep.influencedBy?.length) return null
-  return rep.effect === "positief" ? "succesvol" : rep.effect === "negatief" ? "niet_succesvol" : "onduidelijk"
+  // Alleen winst, verlies of geen duidelijk effect; "meer zichtbaar" en "kan beter" zeggen niet of de aanpak werkt
+  return learnOutcome(withResult(rep as any).result)
 }
 export interface DecisionFact { kind: string; intent?: string; status: string; note?: string | null }
 export interface ContentFact { id?: string; title?: string; service: string | null; origin: string; status: string; tags: string[]; format?: string | null; clicks30?: number | null

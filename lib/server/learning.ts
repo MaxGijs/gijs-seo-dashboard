@@ -4,6 +4,8 @@
 import { getSupabase } from "./guard"
 import { explainedRejection, feedbackLessons, learnFromFeedback, noteOf, REASONS, systemError } from "@/lib/content/feedback"
 import { familyOutcome, VALIDATION_METRICS, type Outcome } from "@/lib/experiment"
+import { learnOutcome } from "@/lib/effects"
+import { withResult } from "@/lib/measureLogic"
 import { computeLessons, featuresOf, measurementOutcome, METING_WEIGHT, type ContentFact, type DecisionFact, type ExperimentFact, type Lesson } from "@/lib/learning"
 
 export async function recomputeLessons(by = "systeem") {
@@ -23,10 +25,13 @@ export async function recomputeLessons(by = "systeem") {
   const byFamily = new Map<string, typeof real>()
   for (const e of real) byFamily.set(e.family_id || e.id, [...(byFamily.get(e.family_id || e.id) || []), e])
   const decisive = (o: string | null): ExperimentFact["outcome"] => (o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? o : null)
+  const finalReport = (e: any) => { const r = e.result_56d?.report?.final ? e.result_56d : e.result_28d?.report?.final ? e.result_28d : null; return r ? withResult(r.report, r.scoped, e.changed_at) : null }
+  // Een experiment met een rapport telt alleen mee als de uitkomst iets zegt en zeker genoeg is
+  const learned = (e: any): ExperimentFact["outcome"] => { const o = decisive(e.outcome), rep = finalReport(e); return o && rep ? learnOutcome(rep.result) : o }
   const experiments: ExperimentFact[] = [...byFamily.values()].map(list => {
     const e = list[0]
     const s: any = snap.get(e.advice_key) || {}
-    const outcome = list.length > 1 ? decisive(familyOutcome(list.map(x => x.outcome as Outcome | null))) : decisive(e.outcome)
+    const outcome = list.length > 1 ? decisive(familyOutcome(list.map(x => (x.outcome ? learned(x) ?? "onvoldoende_data" : null) as Outcome | null))) : learned(e)
     return {
       outcome,
       features: featuresOf({ kind: s.kind, intent: s.intent, position: s.metrics?.position ?? null, page: e.page || s.page || s.conversions?.page || null, action: `${e.description || ""} ${s.action || ""}` }),
@@ -35,7 +40,6 @@ export async function recomputeLessons(by = "systeem") {
   })
   // Metingen zonder oordeel tellen half mee als de eindmeting genoeg data had (zie measurementOutcome).
   // Een familie telt als één meting, pas als alle meetpunten een eindmeting hebben.
-  const finalReport = (e: any) => (e.result_56d?.report?.final ? e.result_56d.report : e.result_28d?.report?.final ? e.result_28d.report : null)
   const metingen = (exps || []).filter(e => e.kind === "meting" && !VALIDATION_METRICS.has(e.baseline?.successMetric) && !["conversie", "geen"].includes(e.baseline?.successMetric))
   const metFamilies = new Map<string, typeof metingen>()
   for (const e of metingen) metFamilies.set(e.family_id || e.id, [...(metFamilies.get(e.family_id || e.id) || []), e])

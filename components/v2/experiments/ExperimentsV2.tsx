@@ -20,7 +20,7 @@ import { EmptyState, PageHeader, Skeleton } from "@/components/ui"
 import AccuracyCard from "@/components/views/AccuracyCard"
 import { goalOf, KIND_META, nextMeasurement, OUTCOME_META, type ExpKind } from "@/lib/experiment"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
-import { ADVICE, latestReport, SIGNAL, STATUS, statusOf } from "@/lib/measureLogic"
+import { ADVICE, latestReport, STATUS, statusOf } from "@/lib/measureLogic"
 import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
 import { useNewMeasurements } from "@/lib/useNewMeasurements"
 import { TrendValue } from "@/components/panel/TrendValue"
@@ -36,6 +36,8 @@ import { StatStrip, type Stat } from "../ui/stat-strip"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { InfoTip } from "../ui/tooltip"
 import { StatusDot } from "../ui/status-dot"
+import { ResultLabel, ResultLegend } from "../ui/result-label"
+import { RESULT } from "@/lib/effects"
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover"
 
 // ── Gedeeld ────────────────────────────────────────────────────────────────
@@ -49,7 +51,7 @@ const text = (f: ExpFilter) => EXP_FILTERS.find(x => x.id === f)!.text
 const control = "h-9 rounded-full border border-line bg-card px-4 text-[13px] text-ink outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/30"
 
 function Legend() {
-  return <p className="mt-2 text-xs text-subtle"><span className="delta-up font-semibold">Groen</span> = beter dan de nulmeting, de periode ervóór of het doel; <span className="delta-down font-semibold">rood</span> = slechter. Kleine verschillen (meetruis) blijven zwart.</p>
+  return <ResultLegend />
 }
 
 // Nieuw sinds je laatste bezoek. Groen alleen bij een echte uitslag; tussenmetingen zonder oordeel krijgen
@@ -136,7 +138,7 @@ function UnitDetail({ u, task, byKey, openTask, hit }: { u: Unit; task?: Task; b
       const url = pagesOf(m)[0] || null, name = placeOf(url) || pointName(m, t) || subjectOf(m, t)
       return <span className="flex flex-col">{t ? <button type="button" className="link-btn text-left" onClick={ev => { ev.stopPropagation(); openTask(t.key) }}>{name}</button> : <b className="font-semibold">{name}</b>}{url && <span className="text-xs text-subtle break-all">{url}</span>}</span>
     } },
-    { id: "signaal", header: "Signaal", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <StatusDot tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}{rep.nuance ? <span className="text-subtle"> · {rep.nuance}</span> : null}</StatusDot> : <StatusDot tone={STATUS[statusOf(m)].tone}>{STATUS[statusOf(m)].label}</StatusDot> } },
+    { id: "signaal", header: "Uitkomst", cell: ({ row: { original: { m } } }) => { const rep = latestReport(m); return rep ? <ResultLabel result={rep.result!} provisional={!rep.final} /> : <StatusDot tone={STATUS[statusOf(m)].tone}>{STATUS[statusOf(m)].label}</StatusDot> } },
     { id: "laatste", header: "Laatste meting", meta: { priority: 2, label: "Laatste meting" }, cell: ({ row: { original: { m } } }) => {
       const rep = latestReport(m)
       if (!rep) { const n = nextMeasurement(m as any); return <span className="text-subtle">{n ? `dag ${n.days}: ${dateShort(n.date)}` : "—"}</span> }
@@ -152,7 +154,7 @@ function UnitDetail({ u, task, byKey, openTask, hit }: { u: Unit; task?: Task; b
       <TabsList><TabsTrigger value="uitslag">Uitslag per meetpunt</TabsTrigger><TabsTrigger value="verloop">Verloop</TabsTrigger><TabsTrigger value="opzet">Opzet</TabsTrigger></TabsList>
       <TabsContent value="uitslag" className="flex flex-col gap-3">
         {sig
-          ? <p className="text-[13px]"><b>Experiment als geheel: {SIGNAL[sig.overall].label.toLowerCase()}</b> ({sig.text}, {sig.measured} van {u.members.length} meetpunten gemeten). <b>Vervolgadvies: {ADVICE[sig.advice]}.</b></p>
+          ? <p className="text-[13px]"><b>Als geheel: {RESULT[sig.key].label.toLowerCase()}{sig.mixed ? ", wisselend per meetpunt" : ""}</b> ({sig.text}, {sig.measured} van {u.members.length} meetpunten gemeten). <b>Vervolgadvies: {ADVICE[sig.advice]}.</b></p>
           : <p className="text-[13px] text-subtle">Nog geen beoordeling; de eerste volgt na 14 dagen.</p>}
         <DataTable label="Meetpunten" data={points} columns={cols} getRowId={p => p.m.id} rowClassName={p => (hit(p.m) ? "bg-accent-soft/60" : undefined)} />
       </TabsContent>
@@ -204,14 +206,10 @@ function SeoTab() {
         </span>
       )
     } },
-    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const st = STATUS[unitStatus(u)]; return <StatusDot tone={st.tone}>{st.label}</StatusDot> } },
-    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[170px]" }, cell: ({ row: { original: u } }) => {
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const k = unitStatus(u), done = ["positief", "neutraal", "negatief", "afgerond"].includes(k); return <StatusDot tone={done ? "neutral" : STATUS[k].tone}>{done ? "Meting afgerond" : STATUS[k].label}</StatusDot> } },
+    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[200px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
-      if (sig) {
-        const t = sig.overall === "positief" ? "beter" : sig.overall === "negatief" ? "slechter" : null
-        const nuance = u.members.length === 1 ? latestReport(u.members[0])?.nuance : null
-        return <span><TrendValue t={t} vs="de nulmeting"><b className="font-semibold">{SIGNAL[sig.overall].label}</b></TrendValue>{f.lastDay && <span className="whitespace-nowrap text-subtle"> · dag {f.lastDay}</span>}{nuance && <span className="block text-xs text-subtle">{nuance}</span>}</span>
-      }
+      if (sig) return <ResultLabel result={sig} provisional={sig.provisional} note={f.lastDay ? ` · dag ${f.lastDay}` : null} />
       return o ? <span>{OUTCOME_META[o]?.label || "Afgerond"}</span> : <span className="text-subtle">nog geen meting</span>
     } },
     { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: u } }) => {
@@ -264,7 +262,7 @@ function SeoTab() {
           <MoreFilter value={filter} onChange={f => go(kind, f)} count={count} />
           {(filter !== "alle" || kind !== "alle") && !searching && <button type="button" className="text-left text-[13px] font-semibold whitespace-nowrap text-accent hover:underline" onClick={() => go("alle", "alle")}>Filters wissen</button>}
         </>}
-        info={<InfoTip label="Hoe meten we?" content={<>Experiment: onzekere aanpassing met genoeg data. Meting: volgen zonder oordeel. Validatie: controleren of een technische oplossing werkt. Na 7 dagen kijken we of Google opnieuw langskwam, na 14 dagen volgt een voorlopig oordeel, na 28 dagen de eindmeting (56 bij te weinig data). Vergeleken worden even lange perioden vóór en na.</>} />} />
+        info={<InfoTip label="Hoe meten we?" content={<>Experiment: onzekere aanpassing met genoeg data. Meting: volgen zonder oordeel. Validatie: controleren of een technische oplossing werkt. Na 7 dagen kijken we of Google opnieuw langskwam, na 14 dagen volgt een voorlopig oordeel, na 28 dagen de eindmeting (56 bij te weinig data). Vergeleken worden even lange perioden vóór en na. De uitkomst zegt wat er gebeurde, de zekerheid hoe betrouwbaar dat is.</>} />} />
       {searching
         ? <p className="text-[13px] text-muted">{shown.length ? `${shown.length} ${shown.length === 1 ? "resultaat" : "resultaten"} voor "${q.trim()}", alle soorten.` : `Geen metingen gevonden voor "${q.trim()}".`}</p>
         : filter !== "alle" ? <p className="text-[13px] text-muted">{text(filter)}</p> : <NewNote results={newResults} other={newOther} onMarkAll={() => fresh.markAll(["exp"])} />}
@@ -311,7 +309,7 @@ function ContentTab() {
         <span className="text-xs text-subtle">{contentTypeLabel(i)} · <span className="whitespace-nowrap">{i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span></span>
       </span>
     ) },
-    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return f.result ? <ResultLabel result={f.result.result} provisional={f.result.provisional} /> : <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
     { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="text-subtle">nog geen meting</span>

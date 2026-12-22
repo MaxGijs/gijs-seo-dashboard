@@ -7,11 +7,12 @@
 import { useState } from "react"
 import { Badge } from "@/components/ui"
 import { dateShort, num, pct, pos } from "@/lib/format"
-import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, summarizeSignals, type Report, type Row } from "@/lib/measureLogic"
+import { ADVICE, CRAWL_DAY, EARLY_DAY, EXTENDED_DAY, FINAL_DAY, measureDate, SIGNAL, STATUS, latestReport, statusOf, withResult, type Report, type Row } from "@/lib/measureLogic"
 import { CHANGE_TYPES, changeTypesOf, OUTCOME_META, type Outcome } from "@/lib/experiment"
 import { trend } from "@/lib/trend"
 import { TrendValue } from "./TrendValue"
 import { measurementOutcome } from "@/lib/learning"
+import { CERTAINTY_LABEL, learnOutcome, RESULT, summarizeResults } from "@/lib/effects"
 import type { Experiment } from "@/lib/types"
 
 const LEVEL: Record<string, "success" | "warning" | "neutral"> = { hoog: "success", redelijk: "neutral", laag: "warning" }
@@ -28,12 +29,13 @@ function Diff({ r }: { r: Row }) {
 }
 
 export function StatusBadges({ e }: { e: Experiment }) {
-  const st = STATUS[statusOf(e)]
-  const rep = latestReport(e)
+  const k = statusOf(e), rep = latestReport(e)
+  // De uitkomst staat er apart bij; de status zegt alleen hoe ver de meting is
+  const st = rep && ["positief", "neutraal", "negatief"].includes(k) ? STATUS.afgerond : STATUS[k]
   return (
     <span className="mr-badges">
       <Badge tone={st.tone} dot>{st.label}</Badge>
-      {rep && <Badge tone={SIGNAL[rep.effect].tone}>{SIGNAL[rep.effect].label}</Badge>}
+      {rep?.result && <Badge tone={RESULT[rep.result.key].tone}>{RESULT[rep.result.key].label}</Badge>}
     </span>
   )
 }
@@ -52,12 +54,12 @@ export function MeasureTimeline({ e, members }: { e: Experiment; members?: Exper
       const ok = rs.filter(r => r.crawl?.state === "verwerkt").length
       return `${ok} van ${all.length} meetpunten opnieuw gecrawld`
     }
-    const reps = rs.map(r => r.report).filter(Boolean) as Report[]
+    const reps = rs.filter(r => r.report).map(r => withResult(r.report, r.scoped)) as Report[]
     if (!reps.length) return rs[0].summary || "gemeten"
     if (d === FINAL_DAY && reps.some(r => r.extend) && all.length === 1) return "verlengd"
-    if (all.length === 1) return SIGNAL[reps[0].effect].label
-    const sum = summarizeSignals(reps.map(r => r.effect))
-    return `${SIGNAL[sum.overall].label} (${reps.length} van ${all.length} gemeten)`
+    if (all.length === 1) return RESULT[reps[0].result!.key].label
+    const sum = summarizeResults(reps.map(r => r.result!))
+    return `${RESULT[sum.key].label} (${reps.length} van ${all.length} gemeten)`
   }
   const steps = [
     { day: CRAWL_DAY, label: "Signalering" },
@@ -97,15 +99,15 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
   return (
     <div className="mr">
       {inRow ? (
-        <p className="subtle small mr-meta" title={r.reliability.reasons.join("; ")}>{r.provisional ? `Voorlopig, dag ${r.day}` : `Dag ${r.day}`} · betrouwbaarheid {r.reliability.level}</p>
+        <p className="subtle small mr-meta" title={r.result!.certaintyReasons.join("; ")}>{r.provisional ? `Voorlopig, dag ${r.day}` : `Dag ${r.day}`} · {CERTAINTY_LABEL[r.result!.certainty]}</p>
       ) : (
         <div className="mr-head">
           <StatusBadges e={e} />
-          <Badge tone={LEVEL[r.reliability.level]} title={r.reliability.reasons.join("; ")}>Betrouwbaarheid: {r.reliability.level}</Badge>
+          <Badge tone={LEVEL[r.result!.certainty]} title={r.result!.certaintyReasons.join("; ")}>Zekerheid: {r.result!.certainty}</Badge>
           {r.provisional && <span className="subtle small">voorlopig, dag {r.day}</span>}
         </div>
       )}
-      <p className="mr-headline">{r.headline}</p>
+      <p className={`mr-headline result-${RESULT[r.result!.key].tone}`}>{r.headline}</p>
       <p className="mr-expl">{r.explanation}</p>
       <p className="mr-next"><b>Vervolgadvies: {ADVICE[r.advice]}.</b> {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
       {r.rows.length > 0 && (
@@ -129,11 +131,11 @@ export function MeasurementReport({ e, compact = false, inRow = false }: { e: Ex
       {overlap && <p className="mr-overlap">Overlap vastgelegd: uitgevoerd op {dateShort(overlap.at)} terwijl op dezelfde pagina &ldquo;{overlap.with[0]?.description}&rdquo; werd gemeten.</p>}
       <details className="mr-more">
         <summary>Onderliggende cijfers en uitleg</summary>
-        {r.why.length > 0 && <><p className="mr-sub">Waarom dit signaal</p><ul>{r.why.map(w => <li key={w}>{w}</li>)}</ul></>}
+        {r.why.length > 0 && <><p className="mr-sub">Waarom deze uitkomst</p><ul>{[...new Set([...r.result!.reasons, ...r.why])].map(w => <li key={w}>{w}</li>)}</ul></>}
         {r.missing.length > 0 && <><p className="mr-sub">Wat nog ontbreekt</p><ul>{r.missing.map(w => <li key={w}>{w}</li>)}</ul></>}
         {r.extendReasons.length > 0 && <p className="small">Verlengd omdat: {r.extendReasons.join("; ")}.</p>}
-        <p className="mr-sub">Betrouwbaarheid {r.reliability.level}</p>
-        <ul>{r.reliability.reasons.map(w => <li key={w}>{w}</li>)}</ul>
+        <p className="mr-sub">Waarom {CERTAINTY_LABEL[r.result!.certainty]}</p>
+        <ul>{r.result!.certaintyReasons.map(w => <li key={w}>{w}</li>)}</ul>
         {r.influencedBy.length > 0 && <><p className="mr-sub">Andere aanpassingen aan dezelfde pagina in de meetperiode</p><ul>{r.influencedBy.map(w => <li key={w}>{w}</li>)}</ul></>}
         {r.ranking && (
           <>
@@ -244,22 +246,23 @@ export function ExperimentFacts({ e, pages }: { e: Experiment; pages: string[] }
 function SeoConclusion({ e, r }: { e: Experiment; r: Report }) {
   const kind = e.kind || "experiment"
   const o = e.outcome as Outcome | null
-  const verdict = kind === "meting" ? "Gemeten zonder oordeel: dit was geen zuiver experiment, dus er is geen geslaagd of niet geslaagd."
-    : kind === "validatie" ? "Validatie: gecontroleerd of de technische oplossing werkt."
-    : o && OUTCOME_META[o] ? `${OUTCOME_META[o].label}${r.nuance && o === "succesvol" ? ` (${r.nuance})` : ""}. ${OUTCOME_META[o].text}` : `${SIGNAL[r.effect].label}${r.nuance ? ` (${r.nuance})` : ""}.`
-  const learn = kind === "meting" ? (measurementOutcome(r) ? "Telt voor de helft mee bij het leren: geen zuiver experiment, maar wel genoeg data (minimaal 100 vertoningen per 28 dagen vóór en na), betrouwbaar genoeg en zonder andere aanpassing in dezelfde periode." : "Telt niet mee bij het leren: te weinig data (minder dan 100 vertoningen per 28 dagen vóór of na), te onbetrouwbaar of beïnvloed door een andere aanpassing.")
-    : kind !== "experiment" ? "Telt niet mee bij het leren: een validatie controleert techniek, geen SEO-effect."
-    : o === "succesvol" || o === "niet_succesvol" || o === "onduidelijk" ? `Telt mee bij het leren over dit soort aanpassing${o === "onduidelijk" ? " (als half mislukt)" : ""}.`
-    : "Telt niet mee bij het leren, zodat een onbetrouwbare uitkomst geen adviezen verschuift."
+  const res = r.result!, out = RESULT[res.key]
+  const special = o === "ongeldig" || o === "beinvloed" ? OUTCOME_META[o] : null
+  const counts = kind === "meting" ? !!measurementOutcome(r) : kind === "experiment" && !special && !!learnOutcome(res)
+  const learn = kind === "validatie" ? "Telt niet mee bij het leren: een validatie controleert techniek, geen SEO-effect."
+    : counts ? (kind === "meting" ? "Telt voor de helft mee bij het leren (geen zuiver experiment, wel zeker genoeg)." : "Telt mee bij het leren over dit soort aanpassing.")
+    : ["op-weg", "verbeteren"].includes(out.group) ? "Telt niet mee bij het leren: deze uitkomst zegt nog niet of de aanpak werkt."
+    : "Telt niet mee bij het leren: te weinig zekerheid."
   return (
-    <section className="conclusion-box" aria-label={`Conclusie na de eindmeting (dag ${r.day})`}>
+    <section className={`conclusion-box is-${special ? "warning" : out.tone}`} aria-label={`Conclusie na de eindmeting (dag ${r.day})`}>
       <p className="conclusion-title">Conclusie na de eindmeting <span className="subtle">· dag {r.day}</span></p>
-      <p className="conclusion-verdict">{verdict}</p>
+      <p className="conclusion-verdict">{special ? special.label : out.label}{res.key !== "geen-data" && <span className="subtle"> · {CERTAINTY_LABEL[res.certainty]}</span>}</p>
+      <p>{special ? special.text : out.meaning}</p>
       <ul>
-        <li>{r.observed}</li>
+        {(res.reasons.length ? res.reasons : [r.observed]).map(x => <li key={x}>{x}</li>)}
         {r.influencedBy.length > 0 && <li>In dezelfde periode veranderde ook: {r.influencedBy.join("; ")}.</li>}
       </ul>
-      <p><b>Volgende stap:</b> {ADVICE[r.advice]}. {r.next.replace(/^(Behouden|Verder meten|Onderzoeken|Opnieuw optimaliseren)[.:]?\s*/i, "")}</p>
+      <p><b>Volgende stap:</b> {r.influencedBy.length ? r.next : out.next}</p>
       <p className="subtle">{learn}</p>
     </section>
   )

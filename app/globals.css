@@ -17,6 +17,7 @@
   --warning: #a14f05; --warning-bg: #fdf1e4;
   --error: #b23225; --error-bg: #fbecea;
   --info: #4a4f4d; --info-bg: #eff2f1;
+  --progress: #1f5f99; --progress-bg: #e8f1fa; /* goed op weg, nog geen winst */
   /* Semantisch */
   --text: var(--grey-800); --text-heading: var(--green-800); --text-muted: var(--grey-600); --text-subtle: #6a706e; /* AA op wit en canvas */
   --surface-canvas: #f3f5f4; --surface-card: var(--white); --border: var(--grey-200); --border-subtle: var(--grey-100);
@@ -184,6 +185,7 @@ img, svg { display: block; max-width: 100%; }
 .badge-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .tone-neutral { background: var(--grey-100); color: var(--grey-600); }
 .tone-info { background: var(--info-bg); color: var(--info); }
+.tone-progress { background: var(--progress-bg); color: var(--progress); }
 .tone-accent { background: var(--accent-100); color: var(--accent-800); }
 .tone-success { background: var(--success-bg); color: var(--success); }
 .tone-warning { background: var(--warning-bg); color: var(--warning); }
@@ -2073,3 +2075,17 @@ table .badge[class*="tone-"] svg { display: none; }
 .conclusion-verdict { font-weight: 600; }
 .plan-optional { margin-top: 12px; }
 .plan-optional .plan-fields { margin-top: 8px; }
+
+/* Uitkomsten: zelfde kleur per groep (groen winst, blauw goed op weg, oranje kan beter, rood verlies, grijs) */
+.news-dot-progress { background: var(--progress); }
+.news-dot-warning { background: var(--warning-dot); }
+.verdict-box.tone-progress { background: var(--progress-bg); border-left-color: var(--progress); }
+.verdict-box { color: inherit; }
+.mr-headline.result-success { color: var(--success); } .mr-headline.result-progress { color: var(--progress); }
+.mr-headline.result-warning { color: var(--warning); } .mr-headline.result-error { color: var(--error); }
+.conclusion-box.is-neutral { background: var(--grey-050, #f6f8f7); border-left-color: var(--grey-400); }
+.conclusion-box.is-progress { background: var(--progress-bg); border-left-color: var(--progress); }
+.conclusion-box.is-warning { background: var(--warning-bg); border-left-color: var(--warning-dot); }
+.conclusion-box.is-error { background: var(--error-bg); border-left-color: var(--error); }
+.conclusion-box .conclusion-title { color: var(--text-heading); }
+table .badge.tone-progress::before { background: var(--progress) !important; }

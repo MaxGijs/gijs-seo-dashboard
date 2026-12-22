@@ -178,7 +178,7 @@ function PanelContent({ task, onClose, intent }: { task: Task; onClose: () => vo
     const seen = new Set<string>()
     const same = experiments.filter(e => (e.kind || "experiment") === "experiment" && e.baseline?.actionType === diag.actionType && e.advice_key !== task.key)
       .filter(e => { const k = e.family_id || e.id; if (seen.has(k)) return false; seen.add(k); return true })
-    const done = same.filter(e => (e.outcome === "succesvol" || e.outcome === "niet_succesvol" || e.outcome === "onduidelijk") && conclusionOf(e)?.result.evidence !== "te weinig data")
+    const done = same.filter(e => (e.outcome === "succesvol" || e.outcome === "niet_succesvol" || e.outcome === "onduidelijk") && !["te weinig data", "telt niet mee"].includes(conclusionOf(e)?.result.evidence))
     const ok = done.filter(e => e.outcome === "succesvol").length
     if (!same.length) return `Nog geen eerdere experimenten van het type "${diag.plan.label.toLowerCase()}". Deze schatting steunt alleen op de doorklik per positie.`
     if (!done.length) return `${same.length} eerder${same.length === 1 ? " experiment" : "e experimenten"} van dit type ${same.length === 1 ? "loopt" : "lopen"} nog; er is nog geen uitkomst om op te leunen.`

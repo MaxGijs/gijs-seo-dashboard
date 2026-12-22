@@ -17,7 +17,8 @@ import AccuracyCard from "@/components/views/AccuracyCard"
 import { familyOutcome, goalOf, KIND_META, nextMeasurement, OUTCOME_META, type ExpKind, type Outcome } from "@/lib/experiment"
 import type { Task } from "@/lib/types"
 import { ExperimentFacts, MeasurementReport, MeasureTimeline } from "@/components/panel/MeasurementReport"
-import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, summarizeSignals, type Advice, type StatusKey } from "@/lib/measureLogic"
+import { effectOf, summarizeResults } from "@/lib/effects"
+import { ADVICE, conclusionOf, latestReport, SIGNAL, STATUS, statusOf, type Advice, type StatusKey } from "@/lib/measureLogic"
 import { normalize } from "@/lib/format"
 import { contentFacts, EXP_FILTERS, unitFacts, type ExpFilter } from "@/lib/expFilters"
 import { useNewMeasurements } from "@/lib/useNewMeasurements"
@@ -38,7 +39,7 @@ export function ExpOutcome({ e }: { e: Experiment }) {
     <div className="exp-outcome">
       {lines.map(l => <p key={l}>{l}</p>)}
       {conf.length > 0 && <p className="exp-conf">Let op: {conf.join("; ")}.</p>}
-      {last?.evidence && <Badge tone={last.evidence === "telt mee" ? "success" : "neutral"}>{last.evidence === "telt mee" ? "Telt als leerbewijs" : "Te weinig data om van te leren"}</Badge>}
+      {last?.evidence && <Badge tone={last.evidence === "telt mee" ? "success" : "neutral"}>{last.evidence === "telt mee" ? "Telt als leerbewijs" : last.evidence === "telt niet mee" ? "Telt niet mee bij het leren" : "Te weinig data om van te leren"}</Badge>}
     </div>
   )
 }
@@ -59,7 +60,7 @@ export function Learned({ experiments: all }: { experiments: Experiment[] }) {
     groups.set(t, [...(groups.get(t) || []), e])
   }
   const rows = [...groups.entries()].map(([type, list]) => {
-    const done = list.filter(e => e.outcome && conclusionOf(e)?.result.evidence !== "te weinig data")
+    const done = list.filter(e => e.outcome && !["te weinig data", "telt niet mee"].includes(conclusionOf(e)?.result.evidence))
     const ok = done.filter(e => e.outcome === "succesvol").length
     const withGain = done.filter(e => typeof conclusionOf(e)?.result.actualGainCorrected === "number" && typeof (e.predicted?.gain ?? e.baseline?.predictedGain) === "number")
     const pred = withGain.reduce((a, e) => a + (e.predicted?.gain ?? e.baseline?.predictedGain), 0)
@@ -219,10 +220,12 @@ export function unitStatus(u: Unit): StatusKey {
 export function unitSignal(u: Unit) {
   const reps = u.members.map(latestReport).filter((r): r is NonNullable<typeof r> => !!r)
   if (!reps.length) return null
-  const sum = summarizeSignals(reps.map(r => r.effect))
+  const results = reps.map(r => r.result!)
+  const res = summarizeResults(results), overall = effectOf(res.key)
+  const sum = { ...res, overall }
   const provisional = reps.some(r => !r.final)
-  const advice: Advice = sum.overall === "onvoldoende" ? "verder meten" : sum.overall === "positief" ? "behouden" : sum.overall === "negatief" ? "onderzoeken" : provisional ? "verder meten" : "opnieuw optimaliseren"
-  return { ...sum, advice, measured: reps.length }
+  const advice: Advice = sum.overall === "onvoldoende" ? "verder meten" : sum.overall === "positief" ? "behouden" : sum.overall === "negatief" ? "onderzoeken" : provisional ? "verder meten" : res.key === "zichtbaar" ? "behouden" : res.key === "gelijk" ? "opnieuw optimaliseren" : "onderzoeken"
+  return { ...sum, advice, provisional, measured: reps.length }
 }
 export const searchText = (e: Experiment, t?: Task) => normalize([...changedOf(e), e.page, e.baseline?.targetPage, ...(e.target_pages || []), e.query, ...(e.target_queries || []), e.description, e.family_title, t?.signal.headline, ...pagesOf(e).map(placeOf)].filter(Boolean).join(" ").replace(/[-/]/g, " "))
 

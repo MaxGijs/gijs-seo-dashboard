@@ -12,13 +12,15 @@ import { describe, overlaps, type Campaign } from "@/lib/campaigns"
 import { LAUNCH_DATES } from "@/lib/pages"
 import { learnFromFeedback, onlyApplicable } from "@/lib/content/feedback"
 import { coverageFor, coverageText, coverDocs } from "@/lib/content/coverage"
-import { updateNeeds56, baselineWindow, compare, isPageUpdate, judgeUpdate, pointWindow, UPDATE_MILESTONES, updateQueries, type SearchTotals, type UpdateMeasure, type UpdateSnapshot } from "@/lib/content/update"
+import { updateEvidence, updateNeeds56, baselineWindow, isPageUpdate, judgeUpdate, pointWindow, UPDATE_MILESTONES, updateQueries, type SearchTotals, type UpdateMeasure, type UpdateSnapshot } from "@/lib/content/update"
 import {
   type CapacityMode, type ContentIdea, type Impact, type KeywordRef, type Reliability, type SourceRef,
-  impactOf, isForHouseholds, jaccard, relevanceOf, regionsIn, reliabilityOf, SCAN_SERVICE, servicesIn, tokens,
+  impactOf, isForHouseholds, jaccard, relevanceOf, regionsIn, reliabilityOf, SCAN_SERVICE, SERVICE_TERMS, servicesIn, tokens,
 } from "@/lib/content/model"
 import { ageOf, buildIdea, type Ctx, dayMs, type Draft, newsDraft, type Place, seasonDrafts } from "@/lib/content/build"
 import { assessNews, conceptsIn, wrongSense, type NewsAssessment } from "@/lib/content/customer"
+import { offTopicOf, sameQueries, type EffectDetail, type QueryNum } from "@/lib/effects"
+import { changedPages, controlFor, shiftFor } from "./effectDetail"
 import { blockedBy, growthDrafts, questionDrafts, type GrowingArticle } from "@/lib/content/questions"
 import { SCORE_MODEL } from "@/lib/content/model"
 import { normPage } from "@/lib/paths"
@@ -666,6 +668,30 @@ async function searchSnapshot(sc: ReturnType<typeof serviceSearchConsole>, path:
   }
 }
 
+// Vergelijking per zoekopdracht en met niet-aangepaste pagina's (lib/effects.ts). Mislukt een onderdeel, dan
+// blijft het leeg en is de zekerheid lager; de meting zelf gaat door.
+let changedCache: { at: number; p: Promise<Set<string>> } | null = null
+async function updateDetail(sc: ReturnType<typeof serviceSearchConsole>, m: UpdateMeasure, w: { start: string; end: string; days: number }): Promise<EffectDetail> {
+  const bw = m.baseline!.window
+  const pageF = { dimension: "page", operator: "includingRegex", expression: `^${escapeRe(SITE_ORIGIN + (m.page.replace(/\/$/, "") || ""))}/?$` }
+  const read = async (x: { start: string; end: string }): Promise<QueryNum[]> => {
+    const by = new Map<string, { i: number; c: number; p: number }>()
+    for (const r of await gscQuery(sc, { startDate: x.start, endDate: x.end, dimensions: ["query"], dimensionFilterGroups: [{ filters: [pageF] }], rowLimit: 5000 })) {
+      const k = String(r.keys[0]).toLowerCase().trim(), q = by.get(k) || { i: 0, c: 0, p: 0 }
+      q.i += r.impressions; q.c += r.clicks; q.p += r.position * r.impressions; by.set(k, q)
+    }
+    return [...by].map(([query, q]) => ({ query, impressions: q.i, clicks: q.c, position: q.i ? q.p / q.i : null }))
+  }
+  if (!changedCache || Date.now() - changedCache.at > 10 * 60e3) changedCache = { at: Date.now(), p: changedPages(getSupabase()) }
+  const [b, a] = await Promise.all([read(bw), read(w)])
+  const [control, shifted] = await Promise.all([
+    changedCache.p.then(ch => controlFor(sc, [m.page], ch, bw, w)).catch(() => null),
+    shiftFor(sc, [m.page], a, bw, w).catch(() => null),
+  ])
+  const topics = Object.keys(SERVICE_TERMS)
+  return { same: sameQueries(b, a, 28 / bw.days, 28 / w.days), control, shifted, offTopic: offTopicOf(b, a, `${m.page} ${m.queries.join(" ")}`, q => servicesIn(q, topics).length > 0, 28 / w.days) }
+}
+
 async function withGa4<T extends object>(path: string, w: { start: string; end: string }, snap: T): Promise<T & { ga4?: any; ga4Error?: string }> {
   try { return { ...snap, ga4: await articleGa4(path, w.start, w.end) } }
   catch (e: any) { return { ...snap, ga4: null, ga4Error: String(e?.message || e).slice(0, 200) } }
@@ -704,10 +730,17 @@ export async function measureUpdate(sc: ReturnType<typeof serviceSearchConsole>,
     m.measured_at = new Date().toISOString()
     changed = true
   }
+  // De laatste meting (vanaf dag 14) aanvullen met de vergelijking per zoekopdracht en met andere pagina's
+  const lastDay = ([56, 28, 14] as const).find(d => m.points[`d${d}`])
+  const last = lastDay ? m.points[`d${lastDay}`]! : null
+  if (last && last.detail === undefined) {
+    try { m.points[`d${lastDay!}`] = { ...last, detail: await updateDetail(sc, m, last.window) }; changed = true } catch { /* volgende nacht opnieuw */ }
+  }
   const j = judgeUpdate(m)
-  if (j.final && j.outcome) {
+  // Pas een eindoordeel vastleggen als de vergelijking er is (anders volgende nacht opnieuw)
+  if (j.final && j.outcome && m.points[`d${j.at!}`]?.detail) {
     m.outcome = j.outcome
-    m.evidence = compare(m.baseline!, (m.points.d56 || m.points.d28)!).enough ? "telt mee" : "te weinig data"
+    m.evidence = updateEvidence(j)
     changed = true
   }
   return changed ? m : null

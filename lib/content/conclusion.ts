@@ -3,8 +3,9 @@
 import type { ContentIdea, Eval } from "./model"
 import { articleDone, CONTENT_GOALS, type ArticleKey, type PlanVerdict } from "./plan"
 import { num, pos } from "../format"
+import type { Certainty, ResultKey, ResultTone } from "../effects"
 
-export interface Conclusion { day: number; verdict: string; facts: string[]; meaning: string; next: string }
+export interface Conclusion { day: number; verdict: string; facts: string[]; meaning: string; next: string; tone?: ResultTone; certainty?: Certainty; result?: ResultKey }
 
 const pctNl = (r: number) => `${(Math.round(r * 1000) / 10).toString().replace(".", ",")}%`
 
@@ -62,28 +63,28 @@ export function articleConclusion(idea: Pick<ContentIdea, "evals" | "success_pla
   // 3. Wat betekent dit, en wat nu? Eén hoofdpunt, de sterkste regel wint.
   const leads = g && g.measurement === "ok" ? g.requests || 0 : 0
   const views = g?.views ?? 0
-  let meaning: string, next: string
+  let meaning: string, next: string, tone: ResultTone = "neutral"
   if (leads > 0) {
-    meaning = "Het artikel levert aanvragen op."
+    tone = "success"; meaning = "Het artikel levert aanvragen op."
     next = "Houden zoals het is en vaker naar dit artikel linken vanaf verwante pagina's."
   } else if (views >= 50 && g?.ctaClicks === 0) {
-    meaning = "Het artikel wordt gelezen, maar niemand klikt door naar de energiescan."
+    tone = "warning"; meaning = "Het artikel wordt gelezen, maar niemand klikt door naar de energiescan."
     next = "Maak de verwijzing naar de energiescan duidelijker (eerder in de tekst en met een concrete aanleiding)."
   } else if (e.position && e.position <= 10 && e.impressions >= 200 && ctr < 0.01) {
-    meaning = "Google toont het artikel vaak op pagina 1, maar er wordt weinig op geklikt."
+    tone = "warning"; meaning = "Google toont het artikel vaak op pagina 1, maar er wordt weinig op geklikt."
     next = "Maak de title en meta description aantrekkelijker, zodat het zoekresultaat beter aansluit op de vraag."
   } else if (e.position && e.position > 10 && e.position <= 20) {
-    meaning = "Het artikel staat net buiten pagina 1."
+    tone = "progress"; meaning = "Het artikel staat net buiten pagina 1."
     next = "Aanvullen waar het antwoord nog dun is en interne links toevoegen vanaf verwante pagina's."
   } else if (e.impressions < 100) {
-    meaning = "Het artikel is nauwelijks zichtbaar in Google."
+    tone = "warning"; meaning = "Het artikel is nauwelijks zichtbaar in Google."
     next = "Kijk of het onderwerp past bij waar mensen echt op zoeken, of voeg het samen met een bestaande pagina."
   } else if (growth !== null && growth > 0 && recentShare >= 0.4) {
-    meaning = "Het artikel zit nog in de lift."
+    tone = "progress"; meaning = "Het artikel zit nog in de lift."
     next = "Laten staan en over een maand opnieuw kijken; nu iets veranderen verstoort de groei."
   } else {
     meaning = "Het artikel doet het redelijk, zonder duidelijke uitschieter."
     next = "Geen directe actie nodig; meenemen in de volgende ronde van bijwerken."
   }
-  return { day, verdict, facts, meaning, next }
+  return { day, verdict, facts, meaning, next, tone }
 }

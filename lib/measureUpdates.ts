@@ -7,7 +7,8 @@ import { needs56 } from "./content/plan"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import type { Task } from "./types"
 import type { ContentIdea } from "./content/model"
-import { OUTCOME_META, UPDATE_MILESTONES } from "./content/update"
+import { RESULT } from "./effects"
+import { judgeUpdate, UPDATE_MILESTONES } from "./content/update"
 import { OUTCOME_META as EXP_OUTCOME } from "./experiment"
 import { addDays, num, pos, today } from "./format"
 import { readStorage, writeStorage } from "./workspace"
@@ -61,11 +62,11 @@ export function measureUpdates(tasks: Task[], ideas: ContentIdea[], now = today(
         const p = u.points?.[`d${d}`]
         const date = (p?.measured_at || "").slice(0, 10)
         if (!p || !date || date < since) continue
-        const final = d === 56 && !!u.outcome
+        const j = judgeUpdate(u), final = !!u.outcome && j.at === d
         out.push({
           key: `upd:${i.id}:${d}`, date, title: `${u.page} bijgewerkt`, milestone: d, final, ideaId: i.id,
           tone: final ? toneOf(u.outcome) : "neutraal",
-          text: `${final ? `Eindoordeel: ${OUTCOME_META[u.outcome!].label.toLowerCase()}. ` : ""}${num(p.page.clicks)} klikken en ${num(p.page.impressions)} vertoningen in ${p.window.days} dagen${p.page.position !== null ? `, positie ${pos(p.page.position)}` : ""}.`,
+          text: `${final ? `Eindoordeel: ${(j.result ? RESULT[j.result.key].label : "afgerond").toLowerCase()}. ` : ""}${num(p.page.clicks)} klikken en ${num(p.page.impressions)} vertoningen in ${p.window.days} dagen${p.page.position !== null ? `, positie ${pos(p.page.position)}` : ""}.`,
         })
       }
       continue

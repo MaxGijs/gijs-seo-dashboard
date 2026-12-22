@@ -7,11 +7,13 @@ import { LAUNCH_DATES } from "@/lib/pages"
 import { recomputeLessons } from "@/lib/server/learning"
 import { readChecks } from "@/lib/server/checks"
 import { measureScoped, targetsOf } from "@/lib/server/scopedMeasure"
+import { learnOutcome } from "@/lib/effects"
+import { changedPages } from "@/lib/server/effectDetail"
 import { CRAWL_DAY, crawlState, EARLY_DAY, evaluate, EXTENDED_DAY, FINAL_DAY, LAG, NOT_ENOUGH, outcomeFromReport } from "@/lib/measureLogic"
 import { addDaysIso, conversionVerdict, conversionWindows } from "@/lib/server/conversion"
 import { adviceStatusFor, finalOutcome, MIN_IMPRESSIONS, type ExpKind, type Outcome } from "@/lib/experiment"
 
-export const maxDuration = 120
+export const maxDuration = 300
 
 function getSupabase() {
   return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -131,7 +133,7 @@ async function crawlFor(supabase: any, exp: any) {
   return crawlState(exp.changed_at, pages.map(p => ({ path: p, lastCrawl: (byPath.get(p) as any)?.last_crawl_time ?? null })))
 }
 
-async function evaluateOne(supabase: any, exp: any): Promise<{ measured: number; finalized: number }> {
+async function evaluateOne(supabase: any, exp: any, changed: Set<string>): Promise<{ measured: number; finalized: number }> {
   // Hele kalenderdagen sinds de wijziging (de nachtelijke run telt de dag van vandaag mee)
   const ageDays = Math.round((new Date(`${today()}T12:00:00Z`).getTime() - new Date(`${exp.changed_at.slice(0, 10)}T12:00:00Z`).getTime()) / 86400000)
   const metric: string = exp.baseline?.successMetric || "position"
@@ -161,7 +163,7 @@ async function evaluateOne(supabase: any, exp: any): Promise<{ measured: number;
     let r: Record<string, any>
     let verdict: Verdict | null = null, enough = true, extend = false, influenced = false
     if (search) {
-      const [scoped, crawl, otherChanges] = [await measureScoped(exp, day, metric as "position" | "ctr"), await crawlFor(supabase, exp), await otherChangesFor(supabase, exp, addDaysIso(exp.changed_at, day))]
+      const [scoped, crawl, otherChanges] = [await measureScoped(exp, day, metric as "position" | "ctr", changed), await crawlFor(supabase, exp), await otherChangesFor(supabase, exp, addDaysIso(exp.changed_at, day))]
       const env = ctx.confounders.filter(c => !c.startsWith("Sitebrede"))
       const report = evaluate({ day, metric: metric as "position" | "ctr", changedAt: exp.changed_at, scoped, crawl, otherChanges, context: env, kind })
       const a = scoped?.after
@@ -184,7 +186,7 @@ async function evaluateOne(supabase: any, exp: any): Promise<{ measured: number;
       enough = report.effect !== "onvoldoende"
       extend = report.extend
       influenced = otherChanges.length > 0
-      if (report.final) r.evidence = enough && !influenced ? "telt mee" : "te weinig data"
+      if (report.final) r.evidence = !enough ? "te weinig data" : !influenced && learnOutcome(report.result) ? "telt mee" : "telt niet mee"
     } else if (metric === "conversie") {
       // Even lange periode vóór en na de aanpassing (niet over de dag van de aanpassing zelf)
       try {
@@ -296,10 +298,11 @@ export async function GET(request: Request) {
       .lte("changed_at", daysAgo(CRAWL_DAY))
     if (error) throw error
 
+    const changed = await changedPages(supabase).catch(() => new Set<string>())
     for (const exp of experiments || []) {
       results.checked++
       try {
-        const done = await evaluateOne(supabase, exp)
+        const done = await evaluateOne(supabase, exp, changed)
         results.measured += done.measured
         results.finalized += done.finalized
       } catch (e: any) {
