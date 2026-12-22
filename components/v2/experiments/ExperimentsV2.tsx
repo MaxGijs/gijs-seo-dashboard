@@ -194,7 +194,7 @@ function SeoTab() {
   const toggle = (id: string, u: Unit) => { setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n }); fresh.markSeen(newKeysOf(u)) }
 
   const columns = useMemo<ColumnDef<Unit, any>[]>(() => [
-    { id: "titel", header: "Verandering", cell: ({ row: { original: u } }) => {
+    { id: "titel", header: "Verandering", meta: { className: "@[760px]:w-[30%] @[1000px]:w-[36%] @[1280px]:w-[30%]" }, cell: ({ row: { original: u } }) => {
       const e = u.members[0], ps = unitPages(u), qs = unitQueries(u)
       return (
         <span className="flex flex-col gap-0.5">
@@ -206,13 +206,13 @@ function SeoTab() {
         </span>
       )
     } },
-    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const k = unitStatus(u), done = ["positief", "neutraal", "negatief", "afgerond"].includes(k); return <StatusDot tone={done ? "neutral" : STATUS[k].tone}>{done ? "Meting afgerond" : STATUS[k].label}</StatusDot> } },
-    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[200px]" }, cell: ({ row: { original: u } }) => {
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[18%] @[1000px]:w-[200px]" }, cell: ({ row: { original: u } }) => { const k = unitStatus(u), done = ["positief", "neutraal", "negatief", "afgerond"].includes(k); return <StatusDot tone={done ? "neutral" : STATUS[k].tone}>{done ? "Meting afgerond" : STATUS[k].label}</StatusDot> } },
+    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[21%] @[1000px]:w-[200px]" }, cell: ({ row: { original: u } }) => {
       const sig = unitSignal(u), f = facts.get(u.id)!, o = unitOutcome(u)
       if (sig) return <ResultLabel result={sig} provisional={sig.provisional} note={f.lastDay ? ` · dag ${f.lastDay}` : null} />
       return o ? <span>{OUTCOME_META[o]?.label || "Afgerond"}</span> : <span className="text-subtle">nog geen meting</span>
     } },
-    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: u } }) => {
+    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[16%] @[1000px]:w-[140px]" }, cell: ({ row: { original: u } }) => {
       const n = unitNext(u)
       return n ? <span className="whitespace-nowrap tabular-nums">{dateShort(n.date)} <span className="text-subtle">· dag {n.days}</span></span> : <span className="text-subtle">{unitOutcome(u) ? "afgerond" : "—"}</span>
     } },
@@ -303,18 +303,18 @@ function ContentTab() {
   const toggle = (id: string, i: ContentIdea) => { setOpen(o => { const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n }); fresh.markSeen(newKeysOf(i)) }
 
   const columns = useMemo<ColumnDef<ContentIdea, any>[]>(() => [
-    { id: "titel", header: "Content", cell: ({ row: { original: i } }) => (
+    { id: "titel", header: "Content", meta: { className: "@[760px]:w-[30%] @[1000px]:w-[36%] @[1280px]:w-[30%]" }, cell: ({ row: { original: i } }) => (
       <span className="flex flex-col gap-0.5">
         <b className="font-semibold text-heading">{i.title}</b>
         <span className="text-xs text-subtle">{contentTypeLabel(i)} · <span className="whitespace-nowrap">{i.advice === "bijwerken" ? "aangepast" : "gepubliceerd"} {dateShort(i.published_at!)}</span></span>
       </span>
     ) },
-    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return f.result ? <ResultLabel result={f.result.result} provisional={f.result.provisional} /> : <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
-    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat" }, cell: ({ row: { original: i } }) => {
+    { id: "status", header: "Status", meta: { label: "Status", phone: "compact", className: "w-[30%] @[760px]:w-[18%] @[1000px]:w-[190px]" }, cell: ({ row: { original: i } }) => { const f = facts.get(i.id)!; return f.result ? <ResultLabel result={f.result.result} provisional={f.result.provisional} /> : <StatusDot tone={f.status.tone}>{f.status.label}</StatusDot> } },
+    { id: "resultaat", header: "Laatste resultaat", meta: { priority: 2, label: "Laatste resultaat", className: "w-[19%] @[1000px]:w-auto" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.last ? <TrendValue t={f.status.tone === "success" ? "beter" : f.status.tone === "error" ? "slechter" : null} vs="het doel">{f.last}</TrendValue> : <span className="text-subtle">nog geen meting</span>
     } },
-    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[140px]" }, cell: ({ row: { original: i } }) => {
+    { id: "volgende", header: "Volgende meting", meta: { priority: 2, label: "Volgende meting", className: "w-[16%] @[1000px]:w-[140px]" }, cell: ({ row: { original: i } }) => {
       const f = facts.get(i.id)!
       return f.next ? <span className="whitespace-nowrap tabular-nums">{dateShort(f.next.date)} <span className="text-subtle">· dag {f.next.days}</span></span> : <span className="text-subtle">afgerond</span>
     } },
