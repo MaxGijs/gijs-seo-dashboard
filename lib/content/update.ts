@@ -74,6 +74,26 @@ export function compare(base: UpdateSnapshot, p: UpdatePoint) {
   }
 }
 
+// Telt de positie mee in het oordeel? Een gemiddelde positie is gewogen naar vertoningen. Verschijnt de
+// pagina ineens bij veel meer zoekopdrachten, dan komen die er vaak eerst laag bij en zakt het gemiddelde,
+// terwijl de pagina nergens slechter staat (mix-effect). Daarom:
+// - te weinig vertoningen op deze zoekwoorden (minder dan 20 per 28 dagen vóór, of 10 erna): positie telt niet;
+// - verdwenen voor deze zoekwoorden telt alleen als slechter als de pagina er echt stond (top 20, genoeg vertoningen);
+// - lagere positie terwijl de vertoningen sterk stijgen (+50% en minstens +30): geen "slechter", wel uitgelegd.
+export const POS_MIN_BEFORE = 20, POS_MIN_AFTER = 10
+export function positionCheck(c: ReturnType<typeof compare>): { verdict: "succesvol" | "niet_succesvol" | "onduidelijk" | null; mix: boolean; note: string | null } {
+  if (c.qImpBefore === 0) return c.qImpAfter >= POS_MIN_AFTER ? { verdict: positionVerdict(100, c.qPosAfter!), mix: false, note: null } : { verdict: null, mix: false, note: null }
+  if (c.qImpBefore < POS_MIN_BEFORE) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden (${c.qImpBefore} per 28 dagen vóór de aanpassing; minimaal ${POS_MIN_BEFORE}).` }
+  if (c.qImpAfter === 0) return c.qPosBefore !== null && c.qPosBefore <= 20
+    ? { verdict: "niet_succesvol", mix: false, note: null }
+    : { verdict: null, mix: false, note: `De pagina verschijnt niet meer bij deze zoekwoorden, maar stond daar ook niet echt (positie ${nl1(c.qPosBefore)}); dat telt niet als slechter.` }
+  if (c.qImpAfter < POS_MIN_AFTER) return { verdict: null, mix: false, note: `Positie telt niet mee in het oordeel: te weinig vertoningen op deze zoekwoorden na de aanpassing (${c.qImpAfter} per 28 dagen).` }
+  const v = positionVerdict(c.qPosBefore!, c.qPosAfter!)
+  const surge = c.qImpAfter >= Math.max(c.qImpBefore * 1.5, c.qImpBefore + 30)
+  if (v === "niet_succesvol" && surge) return { verdict: "onduidelijk", mix: true, note: `De gemiddelde positie is lager, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${c.qImpBefore} → ${c.qImpAfter} vertoningen per 28 dagen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; dat betekent niet dat de pagina slechter staat. Daarom telt dit niet als slechter.` }
+  return { verdict: v, mix: false, note: null }
+}
+
 const nl1 = (n: number | null) => (n === null ? "—" : String(Math.round(n * 10) / 10).replace(".", ","))
 const pctNl = (r: number) => `${r > 0 ? "+" : ""}${Math.round(r * 100)}%`
 
@@ -86,11 +106,13 @@ export function judgeUpdate(m: Pick<UpdateMeasure, "baseline" | "points" | "quer
   const c = compare(m.baseline, p)
   const reasons: string[] = []
   const hasQueries = m.queries.length > 0 && (c.qImpBefore > 0 || p.queries.impressions > 0)
-  const posV = hasQueries && c.qPosBefore !== null && c.qPosAfter !== null ? positionVerdict(c.qPosBefore, c.qPosAfter) : null
+  const pv = positionCheck(c)
+  const posV = hasQueries ? pv.verdict : null
   if (hasQueries) {
     reasons.push(c.qImpBefore > 0
       ? `Positie op de zoekwoorden van deze kans: ${nl1(c.qPosBefore)} → ${nl1(p.queries.impressions > 0 ? c.qPosAfter : null)}${posV === "succesvol" ? " (duidelijk beter)" : posV === "niet_succesvol" ? " (duidelijk slechter)" : ""}.`
       : `De pagina verscheen vóór de aanpassing niet in Google voor deze zoekwoorden; nu op positie ${nl1(c.qPosAfter)}.`)
+    if (pv.note) reasons.push(pv.note)
   } else if (m.queries.length) reasons.push("De pagina verschijnt (nog) niet in Google voor de zoekwoorden van deze kans.")
 
   const clickDiff = c.clicksAfter - c.clicksBefore

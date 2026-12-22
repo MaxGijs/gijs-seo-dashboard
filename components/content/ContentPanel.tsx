@@ -10,7 +10,7 @@ import PageTimeline from "@/components/panel/PageTimeline"
 import { CELL_TEXT, cellState, comparablesFor, CONTENT_GOALS, dueDate, needs56, planVerdict, planWindowOf, suggestGoal, suggestThreshold, thin, type ArticleKey, type CellState, type ContentGoal } from "@/lib/content/plan"
 import { CONTENT_STEP } from "@/lib/content/useContent"
 import { articleVerdict } from "@/lib/content/verdict"
-import { compare, isPageUpdate, judgeUpdate, nextMilestone, OUTCOME_META, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, type UpdatePoint } from "@/lib/content/update"
+import { compare, isPageUpdate, judgeUpdate, nextMilestone, OUTCOME_META, UPDATE_MILESTONES, UPDATE_RULE, updateNeeds56, type UpdatePoint, positionCheck } from "@/lib/content/update"
 import { ownerName } from "@/components/OwnerSelect"
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { AlertTriangle, BarChart3, Check, ClipboardCheck, Copy, ExternalLink, FileText, Gauge, HelpCircle, Lightbulb, MessageSquareText, Newspaper, PenLine, Send, Sparkles, StickyNote, Trash2, X, ArrowLeft, Pencil } from "lucide-react"
@@ -934,7 +934,7 @@ export function UpdateResults({ idea }: { idea: ContentIdea }) {
           <thead><tr><th>Per 28 dagen</th><th className="num">Ervóór</th>{vc.map(c => <PointHead key={c.d} days={c.d} window={c.p?.window} due={c.p ? null : dueOf(c.d)} />)}</tr></thead>
           <tbody>
             <tr className="rt-group"><th colSpan={5}>Google: zoekwoorden van deze kans</th></tr>
-            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b>{p.queries.position ? pos(p.queries.position) : "—"}</b>), p => p.queries.position || null, "position")}</Fragment>)}</tr>
+            <tr><th scope="row">Gem. positie</th><td className="num">{b.queries.position ? pos(b.queries.position) : "—"}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => { const pc = positionCheck(cmp(p)!); return T(pc.verdict === null || pc.mix ? null : trend(cmp(p)!.qPosBefore, cmp(p)!.qPosAfter, "positie"), <b title={pc.note || undefined}>{p.queries.position ? pos(p.queries.position) : "—"}{pc.mix ? " *" : ""}</b>) }, p => p.queries.position || null, "position")}</Fragment>)}</tr>
             <tr><th scope="row">Vertoningen</th><td className="num">{num(b.queries.impressions)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.queries.impressions, cmp(p)!.qImpAfter), num(cmp(p)!.qImpAfter)), p => cmp(p)!.qImpAfter)}</Fragment>)}</tr>
             <tr className="rt-group"><th colSpan={5}>Google: de hele pagina</th></tr>
             <tr><th scope="row">Klikken</th><td className="num">{num(b.page.clicks)}</td>{vc.map(c => <Fragment key={c.d}>{cellFor(c.d)(c.p, p => T(trend(b.page.clicks, cmp(p)!.clicksAfter), <b>{num(cmp(p)!.clicksAfter, 1)}</b>), p => cmp(p)!.clicksAfter, "dec1")}</Fragment>)}</tr>

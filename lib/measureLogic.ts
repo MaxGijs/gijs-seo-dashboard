@@ -218,6 +218,10 @@ export function evaluate(i: EvalInput): Report {
     } else if (m.before !== null && m.after !== null) {
       const b = m.before, a = m.after, step = posStep(b)
       if ((b > 10 && a <= 10) || a <= b - step) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (beter).`, 2)
+      // Mix-effect: een gemiddelde over de hele pagina zakt vaak als de pagina bij veel meer (nieuwe)
+      // zoekopdrachten verschijnt, want die komen er eerst laag bij. Dan niet als slechter tellen.
+      else if ((a >= b + step || (b <= 10 && a > 10)) && m.label.startsWith("Gemiddelde positie") && afterImp >= Math.max(beforeImp * 1.5, beforeImp + 30))
+        push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, maar de pagina verschijnt nu bij veel meer zoekopdrachten (${nl(beforeImp)} → ${nl(afterImp)} vertoningen). Nieuwe zoekopdrachten komen er meestal eerst laag bij en drukken het gemiddelde; daarom telt dit niet als slechter.`, 0)
       else if (a >= b + step || (b <= 10 && a > 10)) push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)} (slechter).`, -2)
       else push(`${m.label}: van ${nl(b, 1)} naar ${nl(a, 1)}, binnen de normale schommeling (±${nl(step, 1)}).`, 0)
     } else if (m.before === null && m.after !== null && m.after <= 20) push(`De pagina verschijnt nu op het zoekwoord (positie ${nl(m.after, 1)}); vóór de wijziging niet.`, 2)
